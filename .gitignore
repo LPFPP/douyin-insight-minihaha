@@ -1,0 +1,17 @@
+# 构建产物与打包文件
+build/
+tools/
+*.zip
+*.tgz
+*.sha256
+*.dmg
+
+# 本机配置与凭据
+.gh-config/
+.gh-token
+.DS_Store
+
+# 依赖与缓存
+node_modules/
+.npm-cache/
+.npm-logs/

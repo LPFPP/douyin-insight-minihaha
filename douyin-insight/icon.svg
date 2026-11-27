@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Douyin insights">
+  <rect width="64" height="64" rx="16" fill="#171A21"/>
+  <path d="M39 14v20.5a8.5 8.5 0 1 1-6-8.14" fill="none" stroke="#5CE1E6" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M39 14c1.6 5.1 5 8.2 10 8.6" fill="none" stroke="#5CE1E6" stroke-width="4.2" stroke-linecap="round"/>
+  <rect x="14" y="41" width="4.5" height="9" rx="1.5" fill="#FE2C55"/>
+  <rect x="21.5" y="35" width="4.5" height="15" rx="1.5" fill="#FE2C55"/>
+  <rect x="29" y="29" width="4.5" height="21" rx="1.5" fill="#FE2C55"/>
+</svg>

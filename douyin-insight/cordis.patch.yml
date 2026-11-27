@@ -1,0 +1,11 @@
+- insert:
+    - id: douyin-insight
+      name: dsh-plugin-douyin-insight
+      config:
+        apiBaseUrl: http://115.190.137.33:10158
+        searchApiKey: ''
+        videoApiKey: ''
+        commentApiKey: ''
+        intervalMinutes: 60
+        defaultWatchDays: 7
+        defaultHourlyDays: 3
