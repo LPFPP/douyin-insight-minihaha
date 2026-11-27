@@ -17,13 +17,25 @@ Agent 工具：`douyin_search`、`douyin_video`、`douyin_comments`、`douyin_mo
 
 需要 DSH 0.2.2 或更新版本。
 
+### 方式一：Add plugin 直接粘贴（最快）
+
+DSH → **Settings → Plugins → Add plugin**，把下面这条链接粘进包名字段，点 **Install**：
+
+```
+https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin-insight.tgz
+```
+
+装完新开一个会话即可。`latest` 始终指向最新版本；要固定版本就把文件名换成 `dsh-plugin-douyin-insight-1.5.1.tgz` 并改用 `/download/v1.5.1/` 路径。
+
+> 用链接安装的副本**不会出现应用内 Update**：升级时先 Remove，再粘贴最新链接重装。想要「点一下更新」，见 [更新与分发.zh.md](更新与分发.zh.md) 里的 npm registry 方案。
+
+### 方式二：git clone（能用 `git pull` 更新）
+
 ```bash
 git clone https://github.com/LPFPP/douyin-insight-minihaha.git ~/tools/douyin-insight-minihaha
 ```
 
-> 不想用 git：到 [Releases](https://github.com/LPFPP/douyin-insight-minihaha/releases) 下载 zip，解压后同样按下面的方式安装。
-
-然后在 DSH：**Settings → Plugins → Add plugin**，选择
+DSH → **Settings → Plugins → Add plugin**，选择
 
 ```
 ~/tools/douyin-insight-minihaha/douyin-insight
@@ -32,6 +44,10 @@ git clone https://github.com/LPFPP/douyin-insight-minihaha.git ~/tools/douyin-in
 新开一个会话，面板和工具即可用。详细步骤见 [INSTALL.zh.md](INSTALL.zh.md)。
 
 > 本地目录安装是**链接**方式：装好后不要移动或删除这个文件夹，否则插件失效。
+
+### 方式三：下载 zip
+
+到 [Releases](https://github.com/LPFPP/douyin-insight-minihaha/releases) 下载 zip，解压后选里面的 `douyin-insight` 目录安装。
 
 ## 更新
 

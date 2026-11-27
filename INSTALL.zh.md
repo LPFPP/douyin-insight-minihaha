@@ -17,7 +17,17 @@
 
 ---
 
-## 安装（三种方式，任选）
+## 安装（任选一种）
+
+### 最省事：Add plugin 直接粘链接
+
+DSH → **Settings → Plugins → Add plugin**，把这条粘进包名字段，点 **Install**：
+
+```
+https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin-insight.tgz
+```
+
+装完新开会话即可。用链接装不会出现应用内 Update，升级时先 Remove 再粘最新链接。
 
 ### 方式 A：界面点三下
 
