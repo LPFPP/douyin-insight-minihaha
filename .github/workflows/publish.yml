@@ -20,7 +20,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: ''
 
       # npm 可信发布需要 11.5.1 以上
       - name: Upgrade npm

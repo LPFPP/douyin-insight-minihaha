@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-douyin-insight",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Douyin keyword/link data fetch and batch main/reply comment collection with like counts and one-click CSV export.",
   "type": "module",
   "exports": {
