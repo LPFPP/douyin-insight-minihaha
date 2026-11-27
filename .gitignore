@@ -18,3 +18,5 @@ node_modules/
 .npm-cache/
 .npm-logs/
 .npmrc
+.npm-cli/
+.npm-config/
