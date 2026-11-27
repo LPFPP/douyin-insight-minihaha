@@ -87,6 +87,9 @@ GitHub Actions 会用 npm 可信发布（OIDC）自动发布，不需要 token�
 
 > npm registry 需要一两分钟才显示新版本，脚本会自动等待确认。
 
+也可以直接双击项目根目录的 **`全网更新.command`**，效果和 `node scripts/ship.mjs` 一样；
+只想检查环境不发版时，在终端运行 `SHIP_TEST=1 ./全网更新.command`。
+
 ## 说明与边界
 
 - 数据来自可配置的第三方网关，三把 Key 按接口分别校验；本插件不内置任何 Key。
