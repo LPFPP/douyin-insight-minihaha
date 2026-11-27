@@ -73,13 +73,15 @@ INSTALL.zh.md        DSH 安装与首次使用说明
 
 ## 发版（维护者）
 
-推 tag 即可，GitHub Actions 会自动打包、发布 npm、创建 Release：
+推 tag 即可，GitHub Actions 会自动打包、发布 npm、创建 Release（走 npm 可信发布 OIDC，仓库里不存任何 token）：
 
 ```bash
 node scripts/release.mjs --bump patch
 git add -A && git commit -m "release 1.5.2"
 git tag v1.5.2 && git push origin main --tags
 ```
+
+> 发布后 npm registry 需要一两分钟才显示新版本，属正常现象。
 
 手动在本机发布（不等 CI）也可以：
 
