@@ -9,6 +9,8 @@ tools/
 # 本机配置与凭据
 .gh-config/
 .gh-token
+.npm-token
+.npm-config/
 .DS_Store
 
 # 依赖与缓存

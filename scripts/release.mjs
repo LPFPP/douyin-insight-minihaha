@@ -198,5 +198,6 @@ for (const file of [zip, tgz, sha]) {
   console.log(`✓ ${path.relative(ROOT, file)}  ${(size / 1024).toFixed(1)} KB`)
 }
 console.log('\n下一步（二选一）：')
-console.log(`  发到 npm registry：npm publish ${path.relative(ROOT, tgz)}`)
+console.log('  发到 npm registry：node scripts/publish.mjs')
 console.log('  或直接把 zip 发给同事：解压覆盖原目录后让他们重启 DSH')
+console.log('  推送源码：git add -A && git commit -m "release x.y.z" && node scripts/push.mjs --tag vx.y.z')

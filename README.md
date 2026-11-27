@@ -29,7 +29,16 @@ https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin
 
 > 用链接安装的副本**不会出现应用内 Update**：升级时先 Remove，再粘贴最新链接重装。想要「点一下更新」，见 [更新与分发.zh.md](更新与分发.zh.md) 里的 npm registry 方案。
 
-### 方式二：git clone（能用 `git pull` 更新）
+### 方式二：包名安装（发布到 npm 后，支持应用内更新）
+
+```
+dsh-plugin-douyin-insight
+```
+
+装好后，插件页会在有新版本时显示 **Update**，点一下即可升级，不需要重新粘贴链接。
+（首次发布到 npm 之后此方式才可用。）
+
+### 方式三：git clone（能用 `git pull` 更新）
 
 ```bash
 git clone https://github.com/LPFPP/douyin-insight-minihaha.git ~/tools/douyin-insight-minihaha
@@ -45,7 +54,7 @@ DSH → **Settings → Plugins → Add plugin**，选择
 
 > 本地目录安装是**链接**方式：装好后不要移动或删除这个文件夹，否则插件失效。
 
-### 方式三：下载 zip
+### 方式四：下载 zip
 
 到 [Releases](https://github.com/LPFPP/douyin-insight-minihaha/releases) 下载 zip，解压后选里面的 `douyin-insight` 目录安装。
 
@@ -75,8 +84,10 @@ INSTALL.zh.md        DSH 安装与首次使用说明
 ## 发版（维护者）
 
 ```bash
-node scripts/release.mjs --bump patch
-git add -A && git commit -m "release 1.5.2" && git push
+node scripts/release.mjs --bump patch   # 升版本 + 打 zip/tgz
+node scripts/publish.mjs                # 发布到 npm，同事端出现 Update
+git add -A && git commit -m "release 1.5.2"
+node scripts/push.mjs --tag v1.5.2      # 推送源码和 tag
 ```
 
 产物 `dsh-plugin-douyin-insight-<版本>.zip / .tgz` 在仓库根目录，未纳入版本控制；需要归档时上传到 GitHub Releases。
