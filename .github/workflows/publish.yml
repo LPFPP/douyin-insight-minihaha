@@ -1,0 +1,62 @@
+name: publish
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 创建 GitHub Release
+  id-token: write   # npm 可信发布（OIDC），不需要 token
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: ''
+
+      # npm 可信发布需要 11.5.1 以上
+      - name: Upgrade npm
+        run: npm install -g npm@latest
+
+      - name: Check tag matches package.json
+        run: |
+          VERSION=$(node -p "require('./douyin-insight/package.json').version")
+          if [ "v$VERSION" != "${GITHUB_REF_NAME}" ] && [ "${GITHUB_REF_NAME}" != "" ] && [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            echo "tag ${GITHUB_REF_NAME} 与 package.json 版本 v$VERSION 不一致"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build zip / tgz / sha256
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zip
+          node scripts/release.mjs --no-bump
+
+      - name: Publish to npm
+        run: |
+          npm publish "./dsh-plugin-douyin-insight-${VERSION}.tgz" \
+            --access public --provenance --registry https://registry.npmjs.org
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "Release v${VERSION} 已存在，跳过"
+          else
+            gh release create "v${VERSION}" \
+              "dsh-plugin-douyin-insight-${VERSION}.zip" \
+              "dsh-plugin-douyin-insight-${VERSION}.tgz" \
+              "dsh-plugin-douyin-insight-${VERSION}.sha256" \
+              --title "${VERSION}" \
+              --notes "自动发布 ${VERSION}。DSH → Settings → Plugins → Add plugin 填 dsh-plugin-douyin-insight 即可安装/更新。"
+          fi

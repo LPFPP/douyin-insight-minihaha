@@ -73,11 +73,19 @@ INSTALL.zh.md        DSH 安装与首次使用说明
 
 ## 发版（维护者）
 
+推 tag 即可，GitHub Actions 会自动打包、发布 npm、创建 Release：
+
 ```bash
-node scripts/release.mjs --bump patch   # 升版本 + 打 zip/tgz
-node scripts/publish.mjs                # 发布到 npm，同事端出现 Update
+node scripts/release.mjs --bump patch
 git add -A && git commit -m "release 1.5.2"
-node scripts/push.mjs --tag v1.5.2      # 推送源码和 tag
+git tag v1.5.2 && git push origin main --tags
+```
+
+手动在本机发布（不等 CI）也可以：
+
+```bash
+node scripts/publish.mjs
+node scripts/push.mjs --tag v1.5.2
 ```
 
 产物 `dsh-plugin-douyin-insight-<版本>.zip / .tgz` 在仓库根目录，未纳入版本控制；需要归档时上传到 GitHub Releases。
