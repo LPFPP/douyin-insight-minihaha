@@ -19,15 +19,19 @@
 
 ## 安装（任选一种）
 
-### 最省事：Add plugin 直接粘链接
+### 最省事：Add plugin 填包名
 
-DSH → **Settings → Plugins → Add plugin**，把这条粘进包名字段，点 **Install**：
+DSH → **Settings → Plugins → Add plugin**，填入：
 
 ```
-https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin-insight.tgz
+dsh-plugin-douyin-insight
 ```
 
-装完新开会话即可。用链接装不会出现应用内 Update，升级时先 Remove 再粘最新链接。
+点 **Install**，装完新开会话即可。以后插件有新版本，插件页会显示 **Update**，点一下就能升级。
+
+> 没有 npm 账号或网络受限时，也可以粘这个 tarball 链接安装：
+> `https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin-insight.tgz`
+> 用链接装不会出现应用内 Update，升级要先 Remove 再装。
 
 ### 方式 A：界面点三下
 

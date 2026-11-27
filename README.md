@@ -15,28 +15,27 @@ Agent 工具：`douyin_search`、`douyin_video`、`douyin_comments`、`douyin_mo
 
 ## 安装
 
-需要 DSH 0.2.2 或更新版本。
+需要 DSH 0.2.2 或更新版本。已发布到 npm：<https://www.npmjs.com/package/dsh-plugin-douyin-insight>
 
-### 方式一：Add plugin 直接粘贴（最快）
+### 方式一：填包名（推荐，支持应用内更新）
 
-DSH → **Settings → Plugins → Add plugin**，把下面这条链接粘进包名字段，点 **Install**：
-
-```
-https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin-insight.tgz
-```
-
-装完新开一个会话即可。`latest` 始终指向最新版本；要固定版本就把文件名换成 `dsh-plugin-douyin-insight-1.5.1.tgz` 并改用 `/download/v1.5.1/` 路径。
-
-> 用链接安装的副本**不会出现应用内 Update**：升级时先 Remove，再粘贴最新链接重装。想要「点一下更新」，见 [更新与分发.zh.md](更新与分发.zh.md) 里的 npm registry 方案。
-
-### 方式二：包名安装（发布到 npm 后，支持应用内更新）
+DSH → **Settings → Plugins → Add plugin**，填入：
 
 ```
 dsh-plugin-douyin-insight
 ```
 
-装好后，插件页会在有新版本时显示 **Update**，点一下即可升级，不需要重新粘贴链接。
-（首次发布到 npm 之后此方式才可用。）
+装好后，新版本发布会自动显示 **Update**，点一下即可升级。
+
+### 方式二：tarball 链接
+
+不想用 npm 的机器，粘贴 Release 里的固定链接：
+
+```
+https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin-insight.tgz
+```
+
+用链接安装的副本不会出现应用内 Update，升级时先 Remove 再粘新链接。
 
 ### 方式三：git clone（能用 `git pull` 更新）
 
@@ -57,15 +56,6 @@ DSH → **Settings → Plugins → Add plugin**，选择
 ### 方式四：下载 zip
 
 到 [Releases](https://github.com/LPFPP/douyin-insight-minihaha/releases) 下载 zip，解压后选里面的 `douyin-insight` 目录安装。
-
-## 更新
-
-```bash
-cd ~/tools/douyin-insight-minihaha
-git pull --ff-only
-```
-
-完全退出并重启 DSH，新版本生效。数据在 profile 的 `plugin-data/douyin-insight/`，更新不会丢。
 
 ## 首次配置
 

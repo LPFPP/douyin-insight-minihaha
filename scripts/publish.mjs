@@ -71,15 +71,13 @@ if (whoami.status !== 0) {
 }
 console.log(`npm 账号：${whoami.stdout.trim()}`)
 
-// 2. 没有 tgz 就先打包
-if (!fs.existsSync(tarball)) {
-  console.log(`没有找到 ${path.basename(tarball)}，先打包`)
-  const built = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'release.mjs'), '--no-bump'], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  })
-  if (built.status !== 0) process.exit(built.status ?? 1)
-}
+// 2. 每次发布都重新打包，避免用到过期的 tgz
+console.log(`重新打包 ${path.basename(tarball)}`)
+const built = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'release.mjs'), '--no-bump'], {
+  cwd: ROOT,
+  stdio: 'inherit',
+})
+if (built.status !== 0) process.exit(built.status ?? 1)
 
 // 3. 发布
 const args = ['publish', tarball, '--access', 'public', '--registry', 'https://registry.npmjs.org']

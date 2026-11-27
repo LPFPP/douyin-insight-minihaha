@@ -17,3 +17,4 @@ tools/
 node_modules/
 .npm-cache/
 .npm-logs/
+.npmrc
