@@ -21,6 +21,8 @@ Agent 工具：`douyin_search`、`douyin_video`、`douyin_comments`、`douyin_mo
 git clone https://github.com/LPFPP/douyin-insight-minihaha.git ~/tools/douyin-insight-minihaha
 ```
 
+> 不想用 git：到 [Releases](https://github.com/LPFPP/douyin-insight-minihaha/releases) 下载 zip，解压后同样按下面的方式安装。
+
 然后在 DSH：**Settings → Plugins → Add plugin**，选择
 
 ```
