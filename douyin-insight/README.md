@@ -34,7 +34,7 @@ DeepSeek Harness（DSH）插件：抖音**关键词取数**、**链接取数**�
 
 ### 方式三：分发包
 
-`npm pack` 生成的 `dsh-plugin-douyin-insight-1.5.4.tgz` 可直接传给其他人。对方解压后按方式一安装，或让 Agent 用插件管理器安装解压目录。
+`npm pack` 生成的 `dsh-plugin-douyin-insight-1.5.5.tgz` 可直接传给其他人。对方解压后按方式一安装，或让 Agent 用插件管理器安装解压目录。
 
 > bundle 的安装单位是 **DSH profile**，不是单个 Agent。装好后该 profile 下所有 Agent 共享同一份工具与数据；换 profile 需要重新安装。
 

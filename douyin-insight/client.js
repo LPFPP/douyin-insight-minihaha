@@ -1799,10 +1799,11 @@ window.__ModuleLoader__.load({
 .dyd-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid var(--dsw-alias-border-l2); border-radius:7px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); font:inherit; cursor:pointer; white-space:nowrap; }
 .dyd-btn-md { padding:8px 14px; }
 .dyd-btn-sm { padding:4px 9px; font-size:12px; }
-.dyd-btn:hover { background:var(--dsw-alias-bg-layer-2); }
+/* Primary must opt out of the generic hover fill: .dyd-btn:hover outranks .dyd-btn-primary (0,2,0 vs 0,1,0) and would repaint the brand fill with a light surface, leaving white text invisible. */
+.dyd-btn:not(.dyd-btn-primary):hover { background:var(--dsw-alias-bg-layer-2); }
 .dyd-btn:disabled { opacity:.55; cursor:default; }
 .dyd-btn-primary { background:var(--dsw-alias-brand-primary); border-color:var(--dsw-alias-brand-primary); color:#fff; }
-.dyd-btn-primary:hover { filter:brightness(1.05); }
+.dyd-btn-primary:hover { filter:brightness(1.12); }
 .dyd-btn-ghost { border-color:transparent; background:transparent; color:var(--dsw-alias-label-secondary); }
 .dyd-error { border:1px solid var(--dsw-alias-state-error-primary); border-radius:8px; background:color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); color:var(--dsw-alias-state-error-primary); padding:8px 10px; font-size:12px; }
 .dyd-error-sm { font-size:11px; }
