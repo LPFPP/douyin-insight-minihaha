@@ -53,9 +53,12 @@ DSH → **Settings → Plugins → Add plugin**，选择
 
 > 本地目录安装是**链接**方式：装好后不要移动或删除这个文件夹，否则插件失效。
 
-### 方式四：下载 zip
+### 方式四：下载 zip（不推荐）
 
 到 [Releases](https://github.com/LPFPP/douyin-insight-minihaha/releases) 下载 zip，解压后选里面的 `douyin-insight` 目录安装。
+
+> 目录安装是**链接**：装好后解压目录一旦被删除或移动，插件就会报 `ENOENT ... index.js` 无法启用。
+> 遇到这种情况：Plugins 里 Remove 掉它，改用方式一的包名重新安装，再重启 DSH。
 
 ## 首次配置
 

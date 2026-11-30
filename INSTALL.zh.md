@@ -29,6 +29,8 @@ dsh-plugin-douyin-insight
 
 点 **Install**，装完新开会话即可。以后插件有新版本，插件页会显示 **Update**，点一下就能升级。
 
+> 如果之前用 zip/文件夹装过，先 Remove 掉旧版再按包名装；否则旧链接指向的目录被删/移动后会报 `ENOENT`。
+>
 > 没有 npm 账号或网络受限时，也可以粘这个 tarball 链接安装：
 > `https://github.com/LPFPP/douyin-insight-minihaha/releases/latest/download/douyin-insight.tgz`
 > 用链接装不会出现应用内 Update，升级要先 Remove 再装。
