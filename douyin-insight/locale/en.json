@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Douyin insights",
-    "description": "Click Douyin insights in the left sidebar, configure the search, video-data, and comment keys, then fetch videos by keyword or link, or import a batch of links and collect each video's main comments and replies with like counts. All three views export to CSV in one click. Data comes from a configurable third-party gateway and is stored in the local profile."
+    "description": "Open Douyin insight from the sidebar: with search / video data / comment / blogger data keys configured, fetch by keyword or link, or bulk-collect main and reply comments (with like counts). Keyword and link fetches can also collect each author’s creator profile (followers, works, total likes, bio). Every result exports to Excel in one click. Data comes from a configurable third-party gateway and stays in the local profile."
   }
 }

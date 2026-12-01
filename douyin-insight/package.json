@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-douyin-insight",
-  "version": "1.5.5",
-  "description": "Douyin keyword/link data fetch and batch main/reply comment collection with like counts and one-click CSV export.",
+  "version": "1.6.0",
+  "description": "Douyin keyword/link fetch, batch main/reply comment collection, and creator profile enrichment with one-click Excel (.xlsx) export.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -43,7 +43,8 @@
     "douyin",
     "douyin-insight",
     "monitoring",
-    "comments"
+    "comments",
+    "profile"
   ],
   "license": "MIT"
 }

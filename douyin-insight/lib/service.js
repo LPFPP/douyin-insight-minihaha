@@ -1,12 +1,31 @@
 /** Application service shared by agent tools and the panel's HTTP routes. */
 
+import fs from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { normalizeProfile } from './api.js'
+import { parseCsv } from './import.js'
 import { parseAwemeId, hashtags, summarize, HOUR_MS, DAY_MS, clamp, toNumber } from './util.js'
+
+/**
+ * Plugin version straight from package.json, so the settings page never shows a
+ * stale hand-written number.
+ * @returns {string} semver, or an empty string when the file cannot be read.
+ */
+function pluginVersion() {
+  try {
+    const file = new URL('../package.json', import.meta.url)
+    return String(JSON.parse(fs.readFileSync(file, 'utf8')).version ?? '')
+  } catch { return '' }
+}
+
+const VERSION = pluginVersion()
 
 const DEFAULT_SETTINGS = {
   apiBaseUrl: 'http://115.190.137.33:10158',
   searchApiKey: '',
   videoApiKey: '',
   commentApiKey: '',
+  authorApiKey: '',
   intervalMinutes: 60,
   defaultWatchDays: 7,
   defaultHourlyDays: 3,
@@ -15,16 +34,25 @@ const DEFAULT_SETTINGS = {
 }
 
 const SETTING_KEYS = new Set(Object.keys(DEFAULT_SETTINGS))
+/** Preview reads at most this much CSV text; the full file stays available by export. */
+const PREVIEW_MAX_TEXT = 4 * 1024 * 1024
+/** Preview returns at most this many data rows. */
+const PREVIEW_MAX_ROWS = 500
 const EXPORT_SCOPES = {
-  keyword: ['keyword', 'keyword-comments'],
-  link: ['link', 'link-comments'],
+  keyword: ['keyword', 'keyword-comments', 'keyword-profiles'],
+  link: ['link', 'link-comments', 'link-profiles'],
   comments: ['comments'],
 }
 const EXPORT_KINDS = new Set(Object.values(EXPORT_SCOPES).flat())
+/** A creator's counters move slowly; reuse a stored profile within this window. */
+const PROFILE_TTL_MS = 30 * 60 * 1000
+/** One batch never spends more profile calls than a full keyword search returns. */
+const PROFILE_BATCH_MAX = 1000
 const KEY_FIELDS = {
   searchApiKey: '搜索',
   videoApiKey: '视频数据',
   commentApiKey: '评论',
+  authorApiKey: '博主数据',
 }
 
 /** Business error with a stable machine code for tools and routes. */
@@ -51,6 +79,50 @@ function maskKey(key) {
   if (text === '') return ''
   if (text.length <= 4) return '••••'
   return `${text.slice(0, 2)}••••${text.slice(-2)}`
+}
+
+/** Turn one `authors` row back into the profile shape the panel expects. */
+function profileFromRow(row) {
+  return {
+    secUid: row.sec_uid,
+    uid: row.uid,
+    nickname: row.nickname,
+    uniqueId: row.unique_id,
+    signature: row.signature,
+    avatarUrl: row.avatar_url,
+    followerCount: Number(row.follower_count ?? 0),
+    followingCount: Number(row.following_count ?? 0),
+    awemeCount: Number(row.aweme_count ?? 0),
+    totalFavorited: Number(row.total_favorited ?? 0),
+    region: row.region,
+    isSeriesUser: Number(row.is_series_user ?? 0) === 1,
+    seriesCount: Number(row.series_count ?? 0),
+    mixCount: Number(row.mix_count ?? 0),
+    homeUrl: `https://www.douyin.com/user/${row.sec_uid}`,
+    collectedAt: Number(row.fetched_at ?? 0),
+  }
+}
+
+/**
+ * Decode one stored export blob into workbook sheets. Records written before
+ * the two-sheet exports are a plain CSV, so they come back as one sheet.
+ * @param {string} text - gunzipped history payload.
+ * @returns {Array<{name: string, csv: string}>} sheets.
+ */
+function decodeExportSheets(text) {
+  const raw = String(text ?? '')
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed?.sheets)) {
+        const sheets = parsed.sheets
+          .filter(sheet => sheet !== null && typeof sheet === 'object' && typeof sheet.csv === 'string')
+          .map((sheet, index) => ({ name: String(sheet.name ?? `Sheet${index + 1}`), csv: sheet.csv }))
+        if (sheets.length > 0) return sheets
+      }
+    } catch { /* not the envelope; treat it as CSV */ }
+  }
+  return [{ name: '数据', csv: raw }]
 }
 
 /** @param {string} ms - sleep helper. */
@@ -95,7 +167,7 @@ export class DouyinService {
   /** Public settings view (secrets masked). */
   settingsView() {
     const settings = this.settings()
-    const { searchApiKey, videoApiKey, commentApiKey, ...rest } = settings
+    const { searchApiKey, videoApiKey, commentApiKey, authorApiKey, ...rest } = settings
     return {
       ...rest,
       hasSearchKey: searchApiKey !== '',
@@ -104,6 +176,8 @@ export class DouyinService {
       videoKeyPreview: maskKey(videoApiKey),
       hasCommentKey: commentApiKey !== '',
       commentKeyPreview: maskKey(commentApiKey),
+      hasAuthorKey: authorApiKey !== '',
+      authorKeyPreview: maskKey(authorApiKey),
     }
   }
 
@@ -209,7 +283,7 @@ export class DouyinService {
    * Keyword search with optional play-count enrichment.
    * @param {{ keyword: string, count?: number, pages?: number, sortType?: string, publishTime?: string,
    *   enrich?: boolean, limit?: number, withComments?: boolean, maxCommentsPerVideo?: number,
-   *   signal?: AbortSignal }} input - query. `count` is the number of videos; `pages`/`limit` remain
+   *   withProfiles?: boolean, signal?: AbortSignal }} input - query. `count` is the number of videos; `pages`/`limit` remain
    *   accepted for older callers.
    */
   async search(input) {
@@ -254,6 +328,9 @@ export class DouyinService {
           try {
             const detail = await this.api.detail(item.awemeId)
             if (detail !== null) {
+              // Never let a detail payload without sec_uid erase the creator id
+              // the search card already carried: profile reads depend on it.
+              if (detail.secUid === '') delete detail.secUid
               Object.assign(item, detail)
               this.db.upsertVideo(detail, { detail: true })
               enriched++
@@ -265,6 +342,38 @@ export class DouyinService {
         }
       }
       await Promise.all(Array.from({ length: Math.min(3, targets.length) }, worker))
+    }
+    let profilesFetched = 0
+    let profilesError = ''
+    if (input.withProfiles === true) {
+      const unique = []
+      const seenIds = new Set()
+      for (const item of picked) {
+        const secUid = String(item.secUid ?? '')
+        if (secUid === '' || seenIds.has(secUid)) continue
+        seenIds.add(secUid)
+        unique.push(secUid)
+      }
+      try {
+        const bundle = await this.profiles(unique, { signal: input.signal })
+        const bySecUid = new Map(bundle.items.map(entry => [entry.secUid, entry]))
+        for (const item of picked) {
+          const entry = bySecUid.get(String(item.secUid ?? ''))
+          if (entry === undefined) continue
+          if (entry.ok === true) {
+            item.profile = entry.profile
+            profilesFetched++
+          } else {
+            item.profileError = entry.error ?? '达人数据读取失败'
+          }
+        }
+      } catch (error) {
+        // A key problem must not throw away the videos already collected: keep
+        // the search result and report the creator failure alongside it.
+        profilesError = error?.message ?? String(error)
+        for (const item of picked) item.profileError = profilesError
+        this.logger.warn(`[douyin-insight] profiles for "${keyword}" failed: ${profilesError}`)
+      }
     }
     let commentsFetched = 0
     if (input.withComments === true) {
@@ -285,12 +394,17 @@ export class DouyinService {
       item.hashtags = hashtags(item.desc)
       item.awemeUrl = `https://www.douyin.com/video/${item.awemeId}`
     }
-    this.db.insertHistory('keyword', keyword, { keyword, sortType, publishTime, count: requested, withComments: input.withComments === true }, picked.length)
+    this.db.insertHistory('keyword', keyword, {
+      keyword, sortType, publishTime, count: requested,
+      withComments: input.withComments === true, withProfiles: input.withProfiles === true,
+    }, picked.length)
     return {
       keyword,
       searchId,
       total: picked.length,
       enriched,
+      profilesFetched,
+      ...(profilesError === '' ? {} : { profilesError }),
       commentsFetched,
       items: picked,
       savedSearchId: searchRowId,
@@ -315,7 +429,7 @@ export class DouyinService {
       })
       try { return parseAwemeId(response.url) } catch { /* inspect the body */ }
       const body = await response.text()
-      for (const pattern of [/"aweme_id"\s*:\s*"(\d{6,25})"/, /aweme_id=(\d{6,25})/, /video\/(\d{6,25})/]) {
+      for (const pattern of [/"aweme_id"\s*:\s*"(\d{6,25})"/, /aweme_id=(\d{6,25})/, /(?:video|note|slides)\/(\d{6,25})/]) {
         const match = pattern.exec(body)
         if (match !== null) return match[1]
       }
@@ -409,9 +523,97 @@ export class DouyinService {
   }
 
   /**
+   * Read creator profiles for a batch of sec_uids, de-duplicated and cached.
+   * A keyword result and a link result often share the same creator, so caching
+   * matters as much as de-duplication: both save creator calls.
+   * @param {string[]} secUids - creator ids, in display order.
+   * @param {{ force?: boolean, signal?: AbortSignal }} [options] - cache/skip.
+   * @returns {Promise<{total: number, fetched: number, cached: number,
+   *   items: Array<{secUid: string, ok: boolean, cached: boolean, profile?: object, error?: string}>}>}
+   */
+  async profiles(secUids, options = {}) {
+    const unique = []
+    const seen = new Set()
+    for (const raw of Array.isArray(secUids) ? secUids : []) {
+      const id = String(raw ?? '').trim()
+      if (id === '' || seen.has(id)) continue
+      seen.add(id)
+      unique.push(id)
+      if (unique.length >= PROFILE_BATCH_MAX) break
+    }
+    const now = Date.now()
+    const items = new Array(unique.length)
+    const pending = []
+    unique.forEach((secUid, index) => {
+      const row = options.force === true ? undefined : this.db.getAuthor(secUid)
+      if (row !== undefined && now - Number(row.fetched_at ?? 0) < PROFILE_TTL_MS) {
+        items[index] = { secUid, ok: true, cached: true, profile: profileFromRow(row) }
+      } else {
+        pending.push({ secUid, index })
+      }
+    })
+    // Only live reads need the key: a cache hit still serves results after the
+    // key is removed, which keeps old exports reproducible.
+    if (pending.length > 0 && this.settings().authorApiKey === '') {
+      throw new ServiceError(
+        '未配置博主数据 Key，无法采集达人主页数据。请在「设置 → 抖音洞察 → 设置」里填写博主数据 Key（网关按接口授权，视频数据 Key 不能调用 /douyin/profile）',
+        'author_key_missing',
+      )
+    }
+    let fetched = 0
+    let fatal = ''
+    let next = 0
+    // Two workers: the creator endpoint is slower than the video one and one
+    // call at a time would make a 200-link batch visibly stall.
+    const worker = async () => {
+      while (next < pending.length && options.signal?.aborted !== true) {
+        const entry = pending[next++]
+        try {
+          const body = await this.api.profile(entry.secUid)
+          const profile = normalizeProfile(body.data)
+          if (profile === null) throw new Error('接口没有返回博主数据')
+          this.db.upsertAuthor(profile)
+          items[entry.index] = { secUid: entry.secUid, ok: true, cached: false, profile }
+          fetched++
+        } catch (error) {
+          const message = error?.message ?? String(error)
+          // A permission answer is about the key, not about one creator: stop
+          // the batch so the panel shows one actionable error, not N red rows.
+          if (/无权限|authorization|unauthori[sz]ed/i.test(message)) {
+            fatal = message
+            break
+          }
+          items[entry.index] = {
+            secUid: entry.secUid,
+            ok: false,
+            cached: false,
+            error: message,
+          }
+        }
+        await sleep(150)
+      }
+    }
+    await Promise.all([worker(), worker()])
+    if (fatal !== '') {
+      throw new ServiceError(
+        `博主数据 Key 无权读取达人主页（/douyin/profile）：${fatal}。请在设置里换一把有该接口权限的 Key`,
+        'author_key_invalid',
+      )
+    }
+    const resolved = items.filter(item => item !== undefined)
+    return {
+      total: unique.length,
+      fetched,
+      cached: resolved.filter(item => item.cached === true).length,
+      items: resolved,
+    }
+  }
+
+  /**
    * Read one video with its trend.
    * @param {string} target - URL or id.
-   * @param {{ capture?: boolean, withComments?: boolean, maxComments?: number }} [options] - capture/comments.
+   * @param {{ capture?: boolean, withComments?: boolean, maxComments?: number,
+   *   withProfiles?: boolean }} [options] - capture/comments/creator.
    */
   async video(target, options = {}) {
     const awemeId = await this.resolveTarget(target)
@@ -422,24 +624,50 @@ export class DouyinService {
       this.db.upsertVideo(detail, { detail: true })
       video = this.db.getVideo(awemeId)
     }
+    const history = {
+      target: String(target), awemeId,
+      withComments: options.withComments === true, withProfiles: options.withProfiles === true,
+    }
+    const extras = async secUid => ({
+      ...(options.withProfiles === true ? await this.profilePayload(secUid) : {}),
+      ...(options.withComments === true ? await this.commentPayload(awemeId, options.maxComments) : {}),
+    })
     if (options.capture === true) {
       const result = await this.collect(awemeId, { source: 'manual' })
-      if (options.record === true) this.db.insertHistory('link', String(target), { target: String(target), awemeId, withComments: options.withComments === true }, 1)
+      if (options.record === true) this.db.insertHistory('link', String(target), history, 1)
       return {
         video: this.videoView(result.video),
         watch: this.watchView(awemeId),
         captureSkipped: result.skipped === true,
-        ...(options.withComments === true ? await this.commentPayload(awemeId, options.maxComments) : {}),
+        ...await extras(result.video.secUid ?? video.sec_uid),
         ...this.trendData(awemeId),
       }
     }
     const detail = toDetail(video)
-    if (options.record === true) this.db.insertHistory('link', String(target), { target: String(target), awemeId, withComments: options.withComments === true }, 1)
+    if (options.record === true) this.db.insertHistory('link', String(target), history, 1)
     return {
       video: this.videoView(detail),
       watch: this.watchView(awemeId),
-      ...(options.withComments === true ? await this.commentPayload(awemeId, options.maxComments) : {}),
+      ...await extras(detail.secUid),
       ...this.trendData(awemeId),
+    }
+  }
+
+  /**
+   * Read one creator profile without failing the caller, for single-video reads.
+   * @param {string} secUid - creator id from the video payload.
+   * @returns {Promise<{profile?: object, profileError?: string}>} profile or its failure.
+   */
+  async profilePayload(secUid) {
+    const id = String(secUid ?? '').trim()
+    if (id === '') return { profileError: '缺少 sec_uid，无法读取达人主页' }
+    try {
+      const bundle = await this.profiles([id])
+      const entry = bundle.items[0]
+      if (entry === undefined) return { profileError: '没有返回达人数据' }
+      return entry.ok === true ? { profile: entry.profile } : { profileError: entry.error ?? '达人数据读取失败' }
+    } catch (error) {
+      return { profileError: error?.message ?? String(error) }
     }
   }
 
@@ -888,14 +1116,14 @@ export class DouyinService {
     return { filename: `douyin-${awemeId}-comments.csv`, content: `\uFEFF${lines.join('\n')}`, rows: rows.length }
   }
 
-  /** @param {'search'|'video'|'comment'} kind - key role used by one successful gateway call. */
+  /** @param {'search'|'video'|'comment'|'author'} kind - key role used by one successful gateway call. */
   noteCall(kind) {
-    if (kind === 'search' || kind === 'video' || kind === 'comment') this.db.noteKeyCall(kind)
+    if (kind === 'search' || kind === 'video' || kind === 'comment' || kind === 'author') this.db.noteKeyCall(kind)
   }
 
   /**
-   * Read the gateway's remaining balance for all three keys and join it with
-   * the plugin's own successful-call counters.
+   * Read the gateway's remaining balance for every configured key and join it
+   * with the plugin's own successful-call counters.
    * @returns {Promise<{keys: Record<string, object>, checkedAt: number}>} per-key usage.
    */
   async usage() {
@@ -905,6 +1133,7 @@ export class DouyinService {
       search: settings.searchApiKey,
       video: settings.videoApiKey,
       comment: settings.commentApiKey,
+      author: settings.authorApiKey,
     }
     const keys = {}
     for (const [kind, key] of Object.entries(config)) {
@@ -936,17 +1165,28 @@ export class DouyinService {
   /** Probe the gateway with one public video, surfacing quota or auth failures. */
   async healthCheck() {
     const keys = {}
+    const probeId = '7622684417278748584'
     const probe = async (name, operation) => {
       try {
-        await operation()
+        const result = await operation()
         keys[name] = { ok: true, message: '连接正常' }
+        return result
       } catch (error) {
         keys[name] = { ok: false, message: error?.message ?? String(error) }
+        return null
       }
     }
     await probe('search', () => this.api.search({ keyword: '猫', pages: 1, limit: 1, enrich: false }))
-    await probe('video', () => this.api.detail('7622684417278748584'))
-    await probe('comment', () => this.api.comments('7622684417278748584', ''))
+    const detail = await probe('video', () => this.api.detail(probeId))
+    await probe('comment', () => this.api.comments(probeId, ''))
+    // The blogger key is optional, so only spend a call on it when it is set.
+    if (this.settings().authorApiKey !== '') {
+      const secUid = String(detail?.secUid ?? '')
+      await probe('author', () => {
+        if (secUid === '') throw new Error('测试视频缺少 sec_uid，无法验证博主数据 Key')
+        return this.api.profile(secUid)
+      })
+    }
     return { ok: Object.values(keys).every(item => item.ok), keys }
   }
 
@@ -996,6 +1236,65 @@ export class DouyinService {
     return row
   }
 
+  /**
+   * Decode one saved history record into the sheets it exports as.
+   * @param {number} id - history row id.
+   * @returns {{filename: string, sheets: Array<{name: string, csv: string}>}} workbook payload.
+   */
+  exportHistorySheets(id) {
+    const row = this.getExportHistory(id)
+    let text = ''
+    try {
+      text = gunzipSync(Buffer.from(row.blob)).toString('utf8')
+    } catch {
+      throw new ServiceError('历史记录已损坏，无法读取', 'history_corrupt')
+    }
+    return { filename: row.filename, sheets: decodeExportSheets(text) }
+  }
+
+  /**
+   * Read one saved history sheet as a table preview.
+   * @param {number} id - history row id.
+   * @param {number} [limit] - data rows to return after the header row.
+   * @param {number} [sheetIndex] - which sheet, for records holding several.
+   * @returns {object} header, rows, sheet names, and whether the preview was cut short.
+   */
+  previewExportHistory(id, limit = 200, sheetIndex = 0) {
+    const row = this.getExportHistory(id)
+    let text = ''
+    try {
+      text = gunzipSync(Buffer.from(row.blob)).toString('utf8')
+    } catch {
+      throw new ServiceError('历史记录已损坏，无法读取', 'history_corrupt')
+    }
+    const sheets = decodeExportSheets(text)
+    const index = Math.max(0, Math.min(sheets.length - 1, Math.round(toNumber(sheetIndex, 0))))
+    const sheet = sheets[index]
+    let csv = sheet.csv
+    const cut = csv.length > PREVIEW_MAX_TEXT
+    if (cut) csv = csv.slice(0, PREVIEW_MAX_TEXT)
+    const table = parseCsv(csv)
+    if (table.length > 0 && table[table.length - 1].length === 1 && table[table.length - 1][0] === '') table.pop()
+    const columns = table.length > 0 ? table[0] : []
+    const body = table.slice(1)
+    const max = Math.max(1, Math.min(PREVIEW_MAX_ROWS, Number(limit) || 200))
+    return {
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      summary: row.summary,
+      filename: row.filename,
+      size: row.size,
+      createdAt: row.createdAt,
+      sheetNames: sheets.map(item => item.name),
+      sheet: index,
+      columns,
+      rows: body.slice(0, max),
+      totalRows: body.length,
+      truncated: cut || body.length > max,
+    }
+  }
+
   /** @param {string} scope - keyword|link|comments|all. */
   clearExportHistory(scope) {
     const kinds = scope === 'all'
@@ -1009,6 +1308,7 @@ export class DouyinService {
     const watches = this.listWatches()
     return {
       ok: true,
+      version: VERSION,
       settings: this.settingsView(),
       counts: this.db.counts(),
       dbPath: this.db.file,

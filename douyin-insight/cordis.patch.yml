@@ -6,6 +6,7 @@
         searchApiKey: ''
         videoApiKey: ''
         commentApiKey: ''
+        authorApiKey: ''
         intervalMinutes: 60
         defaultWatchDays: 7
         defaultHourlyDays: 3

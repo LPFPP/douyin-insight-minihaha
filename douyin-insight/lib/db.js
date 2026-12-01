@@ -86,6 +86,24 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 CREATE INDEX IF NOT EXISTS comments_by_video ON comments (aweme_id, parent_cid);
 
+CREATE TABLE IF NOT EXISTS authors (
+  sec_uid TEXT PRIMARY KEY,
+  uid TEXT NOT NULL DEFAULT '',
+  nickname TEXT NOT NULL DEFAULT '',
+  unique_id TEXT NOT NULL DEFAULT '',
+  signature TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
+  follower_count INTEGER NOT NULL DEFAULT 0,
+  following_count INTEGER NOT NULL DEFAULT 0,
+  aweme_count INTEGER NOT NULL DEFAULT 0,
+  total_favorited INTEGER NOT NULL DEFAULT 0,
+  region TEXT NOT NULL DEFAULT '',
+  is_series_user INTEGER NOT NULL DEFAULT 0,
+  series_count INTEGER NOT NULL DEFAULT 0,
+  mix_count INTEGER NOT NULL DEFAULT 0,
+  fetched_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
@@ -264,6 +282,43 @@ export class DouyinDB {
       statement.run(searchId, item.awemeId, index + 1, item.playCount ?? 0, item.diggCount ?? 0,
         item.commentCount ?? 0, item.collectCount ?? 0, item.shareCount ?? 0)
     })
+  }
+
+  /** @param {object} profile - normalized creator profile. */
+  upsertAuthor(profile) {
+    this.db.prepare(`
+      INSERT INTO authors (sec_uid, uid, nickname, unique_id, signature, avatar_url, follower_count,
+        following_count, aweme_count, total_favorited, region, is_series_user, series_count,
+        mix_count, fetched_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(sec_uid) DO UPDATE SET
+        uid = excluded.uid,
+        nickname = excluded.nickname,
+        unique_id = excluded.unique_id,
+        signature = excluded.signature,
+        avatar_url = excluded.avatar_url,
+        follower_count = excluded.follower_count,
+        following_count = excluded.following_count,
+        aweme_count = excluded.aweme_count,
+        total_favorited = excluded.total_favorited,
+        region = excluded.region,
+        is_series_user = excluded.is_series_user,
+        series_count = excluded.series_count,
+        mix_count = excluded.mix_count,
+        fetched_at = excluded.fetched_at
+    `).run(
+      profile.secUid, profile.uid ?? '', profile.nickname ?? '', profile.uniqueId ?? '',
+      profile.signature ?? '', profile.avatarUrl ?? '', Number(profile.followerCount ?? 0),
+      Number(profile.followingCount ?? 0), Number(profile.awemeCount ?? 0),
+      Number(profile.totalFavorited ?? 0), profile.region ?? '', profile.isSeriesUser === true ? 1 : 0,
+      Number(profile.seriesCount ?? 0), Number(profile.mixCount ?? 0),
+      Number(profile.collectedAt ?? Date.now()),
+    )
+  }
+
+  /** @param {string} secUid - creator id. @returns {object|undefined} stored profile row. */
+  getAuthor(secUid) {
+    return this.db.prepare('SELECT * FROM authors WHERE sec_uid = ?').get(secUid)
   }
 
   /** @param {object} comment - normalized comment. */
@@ -509,6 +564,7 @@ export class DouyinDB {
       id: Number(row.id),
       kind: row.kind,
       title: row.title,
+      summary: row.summary ?? '',
       filename: row.filename,
       size: Number(row.size ?? 0),
       blob: row.blob,
@@ -525,7 +581,7 @@ export class DouyinDB {
     return Number(info.changes ?? 0)
   }
 
-  /** @param {'search'|'video'|'comment'} kind - key role. */
+  /** @param {'search'|'video'|'comment'|'author'} kind - key role. */
   noteKeyCall(kind) {
     this.db.prepare(`
       INSERT INTO key_usage (kind, calls, last_used_at) VALUES (?, 1, ?)
@@ -533,7 +589,7 @@ export class DouyinDB {
     `).run(kind, Date.now())
   }
 
-  /** @param {'search'|'video'|'comment'} kind - key role. @param {number} remaining - gateway balance. */
+  /** @param {'search'|'video'|'comment'|'author'} kind - key role. @param {number} remaining - gateway balance. */
   setKeyRemaining(kind, remaining) {
     this.db.prepare(`
       INSERT INTO key_usage (kind, calls, last_remaining, last_checked_at) VALUES (?, 0, ?, ?)
@@ -564,6 +620,7 @@ export class DouyinDB {
       videos: one('SELECT COUNT(*) AS n FROM videos'),
       snapshots: one('SELECT COUNT(*) AS n FROM snapshots'),
       comments: one('SELECT COUNT(*) AS n FROM comments'),
+      authors: one('SELECT COUNT(*) AS n FROM authors'),
       searches: one('SELECT COUNT(*) AS n FROM searches'),
       watches: one('SELECT COUNT(*) AS n FROM watches'),
     }

@@ -1,10 +1,10 @@
 # Gateway contract
 
-The plugin uses one HTTP gateway. Its base URL and three endpoint keys are
+The plugin uses one HTTP gateway. Its base URL and four endpoint keys are
 editable in the panel's Settings tab, so a different compatible deployment
 can be used.
 
-The gateway uses three separate credentials. Each endpoint reads its own
+The gateway uses four separate credentials. Each endpoint reads its own
 `authorization` value:
 
 | Endpoint | Credential field |
@@ -13,6 +13,9 @@ The gateway uses three separate credentials. Each endpoint reads its own
 | `GET /douyin/detail` | video data key |
 | `GET /douyin/aweme/comments` | comment key |
 | `GET /douyin/aweme/reply/comments` | comment key |
+| `GET /douyin/profile` | blogger data key |
+| `GET /douyin/user/post` | blogger data key |
+| `POST /douyin/creator/index` | blogger data key |
 
 Every request carries one of them:
 
@@ -72,6 +75,28 @@ GET /douyin/aweme/reply/comments?aweme_id=<id>&comment_id=<cid>&cursor=0
 ```
 
 Response shape matches main comments; `has_more` and `cursor` continue paging.
+
+## Blogger profile
+
+```
+GET /douyin/profile?sec_uid=<sec_uid>
+```
+
+Returns the creator payload for that account (follower count, signature, avatar,
+and so on) in `data`. The payload is large (~14 KB with signed image URLs and
+embedded JSON strings), so the plugin keeps only sec_uid, uid, nickname,
+unique_id, signature, avatar, followers, following, works, total likes, region
+and the series/mix counters.
+
+The gateway authorises keys per endpoint: calling `/douyin/profile` with the
+video data key answers `err_no: 1` and `400: authorization 无权限访问此接口`.
+This endpoint group therefore needs the dedicated blogger data key. Without it
+the plugin refuses a creator batch up front (code `author_key_missing`) instead
+of turning every creator into a failed row. `GET /douyin/user/post` (the
+creator's video list) and `POST /douyin/creator/index` read the same key.
+
+The plugin de-duplicates by `sec_uid` and reuses a stored profile for 30 minutes,
+so one keyword search that returns 50 videos from one account spends one call.
 
 ## Remaining quota
 

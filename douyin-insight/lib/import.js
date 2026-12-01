@@ -2,7 +2,7 @@
 
 import { inflateRawSync } from 'node:zlib'
 
-const MAX_TARGETS = 1000
+const MAX_TARGETS = 5000
 
 /** Decode the XML entities Excel emits in shared strings and inline cells. */
 function decodeXml(value) {
@@ -76,11 +76,14 @@ function readSheetText(files, sharedStrings) {
   for (const [name, entry] of files) {
     if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(name)) continue
     const xml = entry.toString('utf8')
-    const cell = /<c\b([^>]*)>([\s\S]*?)<\/c>/g
+    // Empty cells are self-closing (<c r="D1" s="3"/>); matching only <c>...</c>
+    // would let them swallow the next real cell and drop the values after them.
+    const cell = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g
     let match
     while ((match = cell.exec(xml)) !== null) {
       const attrs = match[1]
       const body = match[2]
+      if (body === undefined) continue
       const type = /\bt="([^"]+)"/.exec(attrs)?.[1] ?? ''
       if (type === 'inlineStr') {
         const text = /<t\b[^>]*>([\s\S]*?)<\/t>/.exec(body)
@@ -120,7 +123,7 @@ function readHyperlinks(files) {
 /** Collapse a video URL and its bare aweme id to one stable key. */
 function targetKey(target) {
   const text = String(target ?? '')
-  const inUrl = /(?:video|note|share\/video)\/(\d{6,25})/.exec(text)
+  const inUrl = /(?:video|note|slides|share\/(?:video|slides))\/(\d{6,25})/.exec(text)
   if (inUrl !== null) return inUrl[1]
   const digits = /^(\d{15,25})$/.exec(text)
   return digits === null ? text : digits[1]
@@ -142,10 +145,13 @@ export function extractTargets(text) {
   while ((match = url.exec(text)) !== null) {
     if (/douyin\.com|iesdouyin\.com|amemv\.com/i.test(match[0])) push(match[0])
   }
-  const video = /(?:video|note|share\/video)\/(\d{6,25})/g
+  const video = /(?:video|note|slides|share\/(?:video|slides))\/(\d{6,25})/g
   while ((match = video.exec(text)) !== null) push(match[1])
-  const digits = /(?:^|[^\d])(\d{15,25})(?!\d)/g
-  while ((match = digits.exec(text)) !== null) push(match[1])
+  // Bare ids are only trusted outside URLs: share links carry unrelated 15-25
+  // digit query params (e.g. mid=7504999503997553449) that are not aweme ids.
+  const outsideUrls = text.replace(/https?:\/\/[^\s"'<>，,]+/g, ' ')
+  const digits = /(?:^|[^0-9A-Za-z_=&#])(\d{15,25})(?![0-9A-Za-z_])/g
+  while ((match = digits.exec(outsideUrls)) !== null) push(match[1])
   return found.slice(0, MAX_TARGETS)
 }
 

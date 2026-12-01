@@ -11,6 +11,15 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useEffect, useRef, useState } = React
 
+    // Modal mount point. The panel can sit inside a transformed ancestor, where a
+    // position:fixed overlay is clipped, so prefer a body portal when ReactDOM is
+    // on the platform module table; fall back to an in-tree overlay otherwise.
+    let createPortal = null
+    try {
+      const ReactDOM = require('react-dom')
+      if (typeof ReactDOM.createPortal === 'function') createPortal = ReactDOM.createPortal
+    } catch { createPortal = null }
+
     const NS = 'douyin-insight'
     const API = '/plugins/douyin-insight/api'
 
@@ -40,6 +49,25 @@ window.__ModuleLoader__.load({
       searchHint: '自动补全播放量；条数越多，补全详情的调用次数越多。1000 条约需 1000 次详情调用，耗时较长。',
       withFullComments: '同时采集全量评论',
       fullCommentsHint: '全量评论会逐条翻页采集主评和子评，视频多时会非常慢并大量消耗评论额度；可随时停止。保护上限：每个视频约 2000 条主评、2000 条子评。',
+      withProfiles: '同时采集达人主页数据',
+      profilesHint: '为每条结果的作者读一次主页（粉丝、作品数、总获赞、关注数、简介）。同一达人只调用一次，30 分钟内重复使用本地缓存；达人越多，博主数据调用次数越多（上限 1000 位）。',
+      profilesNeedKey: '还没配置博主数据 Key：达人主页数据会被网关拒绝，请先到「设置」里填写。',
+      profilesProgress: '达人数据 {done}/{total}',
+      profilesDone: '达人主页数据采集完成',
+      profilesFailed: '达人数据采集失败',
+      stopProfiles: '停止达人采集',
+      collectingProfiles: '正在采集达人数据…',
+      stoppedProfiles: '已停止达人采集',
+      profilesEmpty: '没有采集到达人数据。',
+      profileCardTitle: '达人主页',
+      profileWorks: '作品',
+      profileFavorited: '总获赞',
+      profileFollowing: '关注',
+      profileHandle: '抖音号',
+      profileBio: '简介',
+      profileRegion: '地区',
+      profileHome: '打开主页',
+      profileAvatar: '头像',
       collectingComments: '正在采集评论…',
       commentsProgress: '评论采集 {done}/{total}',
       commentsDone: '全量评论采集完成',
@@ -52,6 +80,7 @@ window.__ModuleLoader__.load({
       noResults: '输入关键词后开始取数。',
       noMatches: '没有匹配视频，换个关键词或放宽筛选。',
       exportCsv: '一键导出',
+      exportSheetsHint: '导出为 .xlsx：「链接数据」（含达人列）+「评论内容」两个 sheet',
       exported: '已导出 {n} 条',
       noExport: '暂无可导出的数据',
 
@@ -127,6 +156,16 @@ window.__ModuleLoader__.load({
       historyClear: '清空历史',
       historyClearConfirm: '确定清空当前页面的历史记录吗？',
       historyExport: '导出',
+      historyOpenHint: '点击查看详情',
+      historyDetailTitle: '历史记录详情',
+      historyDetailRows: '共 {n} 行',
+      historyDetailTruncated: '仅预览前 {n} 行，完整数据请导出',
+      close: '关闭',
+      detailTitle: '视频数据详情',
+      detailHint: '点击查看详细数据',
+      detailAwemeId: '视频 ID',
+      capturedAt: '采集时间',
+      detailComments: '评论数据',
       historyTooLarge: '本次数据超过 20MB，未保存历史',
       historySaveFailed: '历史保存失败',
       historyKind_keyword: '关键词取数',
@@ -134,6 +173,8 @@ window.__ModuleLoader__.load({
       historyKind_link: '链接取数',
       historyKind_link_comments: '链接评论',
       historyKind_comments: '评论采集',
+      historyKind_keyword_profiles: '关键词达人',
+      historyKind_link_profiles: '链接达人',
       refresh: '刷新',
       repliesError: '子评论加载失败',
       authorBadge: '作者',
@@ -143,11 +184,13 @@ window.__ModuleLoader__.load({
       searchKey: '搜索 Key',
       videoKey: '视频数据 Key',
       commentKey: '评论 Key',
+      authorKey: '博主数据 Key',
       keyPlaceholder: '填写服务商提供的 Key',
-      keysWarning: '请配置三个 Key：搜索、视频数据、评论。健康检查会各调用一次接口。',
+      authorKeyHint: '采集「达人主页数据」必填；网关按接口授权，视频数据 Key 调不了',
+      keysWarning: '请配置三个必填 Key：搜索、视频数据、评论。健康检查会各调用一次接口；博主数据 Key 用于达人主页数据，填写后也会一并测试。',
       usageTitle: 'Key 使用情况',
-      usageRemaining: '剩余额度（网关）',
-      usageUsed: '本机成功调用',
+      usageRemaining: '网关剩余',
+      usageUsed: '本机调用',
       usageUnconfigured: '未配置',
       usageRefresh: '刷新额度',
       usageChecked: '检查于',
@@ -160,13 +203,17 @@ window.__ModuleLoader__.load({
       counts: '数据量',
       version: '版本',
       error: '出错了',
-      testConnection: '测试三个 Key',
+      testConnection: '测试全部 Key',
       testing: '测试中…',
       connectionOk: '连接正常',
       yes: '是',
       no: '否',
-      csvKeywordHeader: '排名,aweme_id,视频链接,视频标题,作者,发布时间,播放,点赞,评论,收藏,转发,粉丝,话题',
-      csvLinkHeader: 'aweme_id,视频链接,视频标题,作者,发布时间,播放,点赞,评论,收藏,转发,粉丝,发布后小时,采集时间,话题',
+      csvKeywordHeader: '排名,aweme_id,视频链接,视频标题,作者,发布时间,播放,点赞,评论,收藏,转发,粉丝,话题,达人作品数,达人总获赞,达人关注,达人主页,达人简介',
+      csvLinkHeader: '序号,aweme_id,视频链接,视频标题,作者,发布时间,播放,点赞,评论,收藏,转发,粉丝,发布后小时,采集时间,话题,状态,失败原因,达人作品数,达人总获赞,达人关注,达人主页,达人简介',
+      sheetVideos: '链接数据',
+      sheetComments: '评论内容',
+      csvStatusOk: '成功',
+      csvStatusFailed: '失败',
       csvCommentsHeader: '来源链接,aweme_id,视频标题,作者,主评ID,主评用户,主评内容,主评点赞,主评IP,主评时间,主评是否作者,子评ID,子评用户,子评内容,子评点赞,子评IP,子评时间,子评是否作者,备注',
     }
 
@@ -196,6 +243,25 @@ window.__ModuleLoader__.load({
       searchHint: 'Play counts are filled automatically; more videos mean more detail calls. 1000 videos means about 1000 detail calls and takes a while.',
       withFullComments: 'Also collect all comments',
       fullCommentsHint: 'Full comments page through every main comment and reply. Large result sets are very slow and consume a lot of comment quota; stop at any time. Caps: about 2000 main comments and 2000 replies per video.',
+      withProfiles: 'Also collect creator profiles',
+      profilesHint: 'Reads each result author’s profile once (followers, works, total likes, following, bio). One call per distinct creator, reused from the local cache for 30 minutes; more creators mean more creator calls (max 1000).',
+      profilesNeedKey: 'No blogger data key yet: creator reads will be rejected by the gateway. Add it in Settings first.',
+      profilesProgress: 'Creator data {done}/{total}',
+      profilesDone: 'Creator profile collection finished',
+      profilesFailed: 'Creator data failed',
+      stopProfiles: 'Stop creators',
+      collectingProfiles: 'Collecting creator data…',
+      stoppedProfiles: 'Creator collection stopped',
+      profilesEmpty: 'No creator data collected.',
+      profileCardTitle: 'Creator profile',
+      profileWorks: 'Works',
+      profileFavorited: 'Total likes',
+      profileFollowing: 'Following',
+      profileHandle: 'Douyin ID',
+      profileBio: 'Bio',
+      profileRegion: 'Region',
+      profileHome: 'Open profile',
+      profileAvatar: 'Avatar',
       collectingComments: 'Collecting comments…',
       commentsProgress: 'Comments {done}/{total}',
       commentsDone: 'Full comment collection finished',
@@ -208,6 +274,7 @@ window.__ModuleLoader__.load({
       noResults: 'Enter a keyword to start.',
       noMatches: 'No matching videos. Try another keyword or widen the filters.',
       exportCsv: 'Export',
+      exportSheetsHint: 'Exports one .xlsx with two sheets: Link data (creator columns included) and Comments',
       exported: 'Exported {n} rows',
       noExport: 'Nothing to export yet',
 
@@ -283,6 +350,16 @@ window.__ModuleLoader__.load({
       historyClear: 'Clear history',
       historyClearConfirm: 'Clear this page’s history?',
       historyExport: 'Export',
+      historyOpenHint: 'Open details',
+      historyDetailTitle: 'History detail',
+      historyDetailRows: '{n} rows',
+      historyDetailTruncated: 'Showing the first {n} rows; export for the full file',
+      close: 'Close',
+      detailTitle: 'Video details',
+      detailHint: 'Click for details',
+      detailAwemeId: 'Video ID',
+      capturedAt: 'Captured at',
+      detailComments: 'Comments',
       historyTooLarge: 'This export is over 20 MB and was not saved to history',
       historySaveFailed: 'Could not save history',
       historyKind_keyword: 'Keyword fetch',
@@ -290,6 +367,8 @@ window.__ModuleLoader__.load({
       historyKind_link: 'Link fetch',
       historyKind_link_comments: 'Link comments',
       historyKind_comments: 'Comment collection',
+      historyKind_keyword_profiles: 'Keyword creators',
+      historyKind_link_profiles: 'Link creators',
       refresh: 'Refresh',
       repliesError: 'Reply loading failed',
       authorBadge: 'Author',
@@ -299,11 +378,13 @@ window.__ModuleLoader__.load({
       searchKey: 'Search key',
       videoKey: 'Video data key',
       commentKey: 'Comment key',
+      authorKey: 'Blogger data key',
       keyPlaceholder: 'Key from your data provider',
-      keysWarning: 'Configure all three keys: search, video data, and comments. The health check calls each endpoint once.',
+      authorKeyHint: 'Required for creator profiles; the gateway authorises per endpoint, so the video data key cannot call it.',
+      keysWarning: 'Configure the three required keys: search, video data, and comments. The health check calls each endpoint once; the blogger data key powers creator profiles and is tested too once set.',
       usageTitle: 'Key usage',
-      usageRemaining: 'Remaining (gateway)',
-      usageUsed: 'Successful calls (local)',
+      usageRemaining: 'Gateway left',
+      usageUsed: 'Local calls',
       usageUnconfigured: 'Not configured',
       usageRefresh: 'Refresh quota',
       usageChecked: 'Checked',
@@ -316,13 +397,17 @@ window.__ModuleLoader__.load({
       counts: 'Rows',
       version: 'Version',
       error: 'Something went wrong',
-      testConnection: 'Test all three keys',
+      testConnection: 'Test all keys',
       testing: 'Testing…',
       connectionOk: 'Connected',
       yes: 'Yes',
       no: 'No',
-      csvKeywordHeader: 'Rank,aweme_id,URL,Title,Author,Published,Plays,Likes,Comments,Saves,Shares,Followers,Hashtags',
-      csvLinkHeader: 'aweme_id,URL,Title,Author,Published,Plays,Likes,Comments,Saves,Shares,Followers,Age(hours),Captured at,Hashtags',
+      csvKeywordHeader: 'Rank,aweme_id,URL,Title,Author,Published,Plays,Likes,Comments,Saves,Shares,Followers,Hashtags,Creator works,Creator total likes,Creator following,Creator profile,Creator bio',
+      csvLinkHeader: 'Rank,aweme_id,URL,Title,Author,Published,Plays,Likes,Comments,Saves,Shares,Followers,Age(hours),Captured at,Hashtags,Status,Failure reason,Creator works,Creator total likes,Creator following,Creator profile,Creator bio',
+      sheetVideos: 'Link data',
+      sheetComments: 'Comments',
+      csvStatusOk: 'OK',
+      csvStatusFailed: 'Failed',
       csvCommentsHeader: 'Source link,aweme_id,Video title,Author,Main cid,Main user,Main text,Main likes,Main IP,Main time,Main is author,Reply cid,Reply user,Reply text,Reply likes,Reply IP,Reply time,Reply is author,Note',
     }
 
@@ -379,15 +464,54 @@ window.__ModuleLoader__.load({
       return `\uFEFF${lines.join('\r\n')}`
     }
 
-    /** @param {string} filename - download name. @param {string} content - full file text. */
-    function downloadText(filename, content, type = 'text/csv;charset=utf-8') {
-      const blob = new Blob([content], { type })
+    /** @param {Blob} blob - file bytes. @param {string} name - download name. */
+    function downloadBlob(blob, name) {
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = filename
+      anchor.download = name
       anchor.click()
       setTimeout(() => URL.revokeObjectURL(url), 2000)
+    }
+
+    /** @param {string} filename - export name. @returns {string} the same name with .xlsx. */
+    function xlsxFileName(filename) {
+      return `${String(filename ?? 'douyin-export').replace(/\.(csv|xlsx)$/i, '')}.xlsx`
+    }
+
+    /** @param {string} filename - download name. @param {string} content - full file text. */
+    function downloadText(filename, content, type = 'text/csv;charset=utf-8') {
+      downloadBlob(new Blob([content], { type }), filename)
+    }
+
+    /**
+     * Hand the built CSV to the Host, which turns it into a real .xlsx and sends
+     * the bytes back. Keeps one spreadsheet writer instead of a browser-side lib.
+     * @param {string} filename - requested download name.
+     * @param {string} content - exported CSV text.
+     */
+    async function downloadXlsx(filename, content, sheetName = '数据') {
+      return downloadSheets(filename, [{ name: sheetName, csv: content }])
+    }
+
+    /**
+     * Ask the Host for one workbook with several tabs and download it.
+     * @param {string} filename - requested download name.
+     * @param {Array<{name: string, csv: string}>} sheets - tabs in order.
+     */
+    async function downloadSheets(filename, sheets) {
+      const response = await fetch(`${API}/export-xlsx`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ filename, sheets }),
+      })
+      if (!response.ok) {
+        const text = await response.text()
+        let body = null
+        try { body = text === '' ? null : JSON.parse(text) } catch { body = null }
+        throw new Error(body?.error ?? `HTTP ${response.status}`)
+      }
+      downloadBlob(await response.blob(), xlsxFileName(filename))
     }
 
     /**
@@ -417,26 +541,27 @@ window.__ModuleLoader__.load({
       if (encoded !== null) {
         try { name = decodeURIComponent(encoded[1]) } catch { /* keep fallback */ }
       }
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = name
-      anchor.click()
-      setTimeout(() => URL.revokeObjectURL(url), 2000)
+      downloadBlob(blob, name)
     }
 
     const HISTORY_MAX_CONTENT = 20 * 1024 * 1024
+    /** Creator reads per /profiles request: small enough for a smooth progress bar. */
+    const PROFILE_CHUNK = 8
 
     /**
-     * Persist one CSV snapshot in the Host history.
-     * @param {{kind: string, title: string, summary: string, filename: string, content: string}} entry - snapshot.
-     * @returns {Promise<{ok: boolean, error?: string, id?: number}>} save result.
+     * Persist one workbook snapshot in the Host history.
+     * @param {{kind: string, title: string, summary: string, filename: string,
+     *   sheets: Array<{name: string, csv: string}>}} entry - snapshot.
+     * @returns {Promise<{ok: boolean, error?: string}>} save result.
      */
-    async function saveExportHistory({ kind, title, summary, filename, content }) {
-      if (new Blob([content]).size > HISTORY_MAX_CONTENT) return { ok: false, error: 'too_large' }
+    async function saveExportHistory({ kind, title, summary, filename, sheets }) {
+      const tabs = Array.isArray(sheets) ? sheets.filter(sheet => sheet !== undefined && typeof sheet.csv === 'string') : []
+      if (tabs.length === 0) return { ok: false, error: 'empty' }
+      const size = tabs.reduce((sum, sheet) => sum + new Blob([sheet.csv]).size, 0)
+      if (size > HISTORY_MAX_CONTENT) return { ok: false, error: 'too_large' }
       await request('/export-history/save', {
         method: 'POST',
-        body: JSON.stringify({ kind, title, summary, filename, csv: content }),
+        body: JSON.stringify({ kind, title, summary, filename, sheets: tabs }),
       })
       return { ok: true }
     }
@@ -453,7 +578,7 @@ window.__ModuleLoader__.load({
     /** Collapse a video URL and its bare aweme id to one stable key. */
     function targetKey(target) {
       const text = String(target ?? '')
-      const inUrl = /(?:video|note|share\/video)\/(\d{6,25})/.exec(text)
+      const inUrl = /(?:video|note|slides|share\/(?:video|slides))\/(\d{6,25})/.exec(text)
       if (inUrl !== null) return inUrl[1]
       const digits = /^(\d{15,25})$/.exec(text)
       return digits === null ? text : digits[1]
@@ -468,17 +593,23 @@ window.__ModuleLoader__.load({
         const key = targetKey(target)
         if (target === '' || seen.has(key)) return
         seen.add(key)
-        found.push(target)
+        // Keep only the canonical video URL. Share links carry tracking params
+        // (region, mid, share_token, …) that the reader never uses, so a pasted
+        // link is reduced to https://www.douyin.com/video/<aweme_id>.
+        found.push(/^\d{6,25}$/.test(key) ? `https://www.douyin.com/video/${key}` : target)
       }
       const url = /https?:\/\/[^\s"'<>，,]+/g
       let match
       while ((match = url.exec(text)) !== null) {
         if (/douyin\.com|iesdouyin\.com|amemv\.com/i.test(match[0])) push(match[0])
       }
-      const video = /(?:video|note|share\/video)\/(\d{6,25})/g
+      const video = /(?:video|note|slides|share\/(?:video|slides))\/(\d{6,25})/g
       while ((match = video.exec(text)) !== null) push(match[1])
-      const digits = /(?:^|[^\d])(\d{15,25})(?!\d)/g
-      while ((match = digits.exec(text)) !== null) push(match[1])
+      // Bare ids are only trusted outside URLs: share links carry unrelated 15-25
+      // digit query params (e.g. mid=7504999503997553449) that are not aweme ids.
+      const outsideUrls = text.replace(/https?:\/\/[^\s"'<>，,]+/g, ' ')
+      const digits = /(?:^|[^0-9A-Za-z_=&#])(\d{15,25})(?![0-9A-Za-z_])/g
+      while ((match = digits.exec(outsideUrls)) !== null) push(match[1])
       return found.slice(0, limit)
     }
 
@@ -543,6 +674,7 @@ window.__ModuleLoader__.load({
         item.shareCount,
         item.followerCount,
         (item.hashtags ?? []).map(tag => `#${tag}`).join(' '),
+        ...creatorCells(item.profile),
       ])
       return {
         content: csvContent(t('csvKeywordHeader').split(','), rows),
@@ -551,24 +683,105 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** @param {Function} t - locale lookup. @param {object[]} items - successful link results. */
+    /**
+     * One row per input link, successful or not. A failed read keeps its source
+     * URL plus the Host's error text, so the export says why a link is missing.
+     * @param {Function} t - locale lookup.
+     * @param {object[]} items - link results in input order, failures included.
+     */
     function linkCsv(t, items) {
-      const rows = items.map(item => {
-        const video = item.video
+      const rows = items.map((item, index) => {
+        const rank = index + 1
+        const video = item !== undefined && item.ok === true ? item.video : null
+        if (video === null || video === undefined) {
+          return [
+            rank, '', item?.target ?? '', '', '', '',
+            '', '', '', '', '', '', '', '', '',
+            t('csvStatusFailed'), item?.error ?? '',
+            ...creatorCells(item?.profile),
+          ]
+        }
         return [
-          video.awemeId, video.awemeUrl, video.desc ?? '', video.nickname ?? '', fmtDate(video.createTime),
+          rank, video.awemeId, video.awemeUrl, video.desc ?? '', video.nickname ?? '', fmtDate(video.createTime),
           video.playCount, video.diggCount, video.commentCount, video.collectCount, video.shareCount,
           video.followerCount, video.elapsedHours === null || video.elapsedHours === undefined ? '' : Number(video.elapsedHours).toFixed(2),
           fmtDate(item.capturedAt ?? Date.now()), (video.hashtags ?? []).map(tag => `#${tag}`).join(' '),
+          t('csvStatusOk'), '',
+          ...creatorCells(item?.profile),
         ]
       })
       return { content: csvContent(t('csvLinkHeader').split(','), rows), filename: `douyin-links-${stamp()}.csv`, rows: rows.length }
+    }
+
+    /** The five creator columns every video sheet ends with. */
+    function creatorCells(profile) {
+      if (profile === undefined || profile === null) return ['', '', '', '', '']
+      return [
+        profile.awemeCount ?? 0,
+        profile.totalFavorited ?? 0,
+        profile.followingCount ?? 0,
+        profile.homeUrl ?? '',
+        profile.signature ?? '',
+      ]
+    }
+
+    /** @param {object[]} items - results carrying an optional `profile`. @returns {number} distinct creators read. */
+    function creatorCount(items) {
+      const seen = new Set()
+      for (const item of items) {
+        const secUid = itemSecUid(item)
+        if (secUid !== '' && item?.profile !== undefined) seen.add(secUid)
+      }
+      return seen.size
     }
 
     /** @param {Function} t - locale lookup. @param {object[]} items - per-video comment results. @param {string} prefix - filename prefix. */
     function commentsCsv(t, items, prefix) {
       const rows = buildCommentRows(items, t)
       return { content: csvContent(t('csvCommentsHeader').split(','), rows), filename: `${prefix}-${stamp()}.csv`, rows: rows.length }
+    }
+
+    // ---------- creator profiles ----------
+
+    /** The creator id of a keyword result or a link result. */
+    function itemSecUid(item) {
+      return String(item?.secUid ?? item?.video?.secUid ?? '')
+    }
+
+    /** Merge one round of creator results into a result list, keeping identity when nothing changed. */
+    function applyProfilesToItems(items, entries) {
+      let changed = false
+      const next = items.map(item => {
+        const secUid = itemSecUid(item)
+        const entry = secUid === '' ? undefined : entries.get(secUid)
+        if (entry === undefined) return item
+        changed = true
+        return entry.profile === undefined
+          ? { ...item, profile: undefined, profileError: entry.error ?? '未知错误' }
+          : { ...item, profile: entry.profile, profileError: null }
+      })
+      return changed ? next : items
+    }
+
+    /**
+     * The comments sheet of a two-sheet export: one row per comment, the same
+     * shape the comment page uses, and a bare header when nothing was collected.
+     * @param {Function} t - locale lookup.
+     * @param {object[]} items - results, with `target` plus optional comments.
+     * @param {(item: object) => string} targetOf - how that page names the source link.
+     * @returns {{name: string, csv: string}} sheet payload.
+     */
+    function commentSheet(t, items, targetOf) {
+      const rows = items
+        .filter(item => item.comments !== undefined || (item.commentsError !== undefined && item.commentsError !== null))
+        .map(item => ({
+          target: targetOf(item),
+          video: item.video ?? item,
+          comments: item.comments,
+          commentsError: item.commentsError,
+          mainTruncated: item.commentsMainTruncated === true,
+        }))
+      return { name: t('sheetComments'), csv: commentsCsv(t, rows, 'douyin-comments').content }
     }
 
     // ---------- http ----------
@@ -582,7 +795,12 @@ window.__ModuleLoader__.load({
       let body = null
       try { body = text === '' ? null : JSON.parse(text) } catch { body = null }
       if (!response.ok || body === null) {
-        throw new Error(body?.error ?? `HTTP ${response.status}`)
+        const failure = new Error(body?.error ?? `HTTP ${response.status}`)
+        // The Host tags configuration failures (e.g. a missing creator key), so
+        // callers can stop a batch instead of repeating the same failure.
+        failure.code = typeof body?.code === 'string' ? body.code : ''
+        failure.status = response.status
+        throw failure
       }
       return body
     }
@@ -624,6 +842,62 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Read creator profiles for a batch of results.
+     *
+     * The Host reads the creators of one request and answers when all of them are
+     * done, so a single huge request would make a 200-link batch look frozen. This
+     * walks the batch in small chunks instead: one HTTP call per chunk keeps the
+     * progress bar moving and paints each round of creator cards immediately.
+     * @param {{items: object[], signal?: AbortSignal,
+     *   onProgress?: (done: number, total: number) => void,
+     *   onApply?: (entries: Map<string, object>) => void}} options - batch input.
+     * @returns {Promise<Map<string, {secUid: string, profile?: object, error?: string}>>} by sec_uid.
+     */
+    async function collectProfilesForItems({ items, signal, onProgress, onApply }) {
+      const order = []
+      const seen = new Set()
+      for (const item of items) {
+        const secUid = itemSecUid(item)
+        if (secUid === '' || seen.has(secUid)) continue
+        seen.add(secUid)
+        order.push(secUid)
+      }
+      const results = new Map()
+      onProgress?.(0, order.length)
+      for (let start = 0; start < order.length; start += PROFILE_CHUNK) {
+        if (signal?.aborted === true) break
+        const slice = order.slice(start, start + PROFILE_CHUNK)
+        const entries = new Map()
+        try {
+          const body = await request('/profiles', {
+            method: 'POST',
+            body: JSON.stringify({ secUids: slice }),
+            signal,
+          })
+          for (const entry of body.items ?? []) {
+            const value = entry.ok === true
+              ? { secUid: entry.secUid, profile: entry.profile }
+              : { secUid: entry.secUid, error: entry.error ?? '未知错误' }
+            results.set(entry.secUid, value)
+            entries.set(entry.secUid, value)
+          }
+        } catch (cause) {
+          // Key problems fail every creator the same way: surface one message
+          // for the whole batch instead of painting rows red.
+          if (signal?.aborted === true || String(cause.code ?? '').startsWith('author_')) throw cause
+          for (const secUid of slice) {
+            const value = { secUid, error: cause.message }
+            results.set(secUid, value)
+            entries.set(secUid, value)
+          }
+        }
+        if (entries.size > 0) onApply?.(entries)
+        onProgress?.(Math.min(order.length, start + slice.length), order.length)
+      }
+      return results
+    }
+
+    /**
      * Load the export history for one panel scope.
      * @param {'keyword'|'link'|'comments'} scope - page history scope.
      */
@@ -646,9 +920,80 @@ window.__ModuleLoader__.load({
       return { items, loading, error, reload: load }
     }
 
-    /** Collapsible history list with one-click export per record. */
+    /**
+     * Modal preview of one saved history CSV: the header row plus the first rows
+     * from the Host, with the full file still one click away.
+     * @param {{t: Function, item: object, onClose: Function, onExport: Function}} props - panel props.
+     */
+    function HistoryDetail({ t, item, onClose, onExport }) {
+      const [state, setState] = useState({ status: 'loading', data: null, error: '' })
+      const [video, setVideo] = useState(null)
+      const [sheet, setSheet] = useState(0)
+      useEffect(() => {
+        let cancelled = false
+        request(`/export-history/preview?id=${encodeURIComponent(item.id)}&limit=200&sheet=${sheet}`)
+          .then(body => { if (!cancelled) setState({ status: 'ready', data: body, error: '' }) })
+          .catch(cause => { if (!cancelled) setState({ status: 'error', data: null, error: cause.message }) })
+        return () => { cancelled = true }
+      }, [item.id, sheet])
+      useEffect(() => {
+        // A nested video detail handles Escape itself; keep this panel open.
+        const onKey = event => { if (event.key === 'Escape' && video === null) onClose() }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [onClose, video])
+      const data = state.data
+      const body = state.status === 'loading'
+        ? h('div', { className: 'dyd-loading' }, h(Spinner), t('loading'))
+        : state.status === 'error'
+          ? h('div', { className: 'dyd-error dyd-error-sm' }, state.error)
+          : h('div', { className: 'dyd-modal-body' },
+            h('div', { className: 'dyd-muted' }, t('historyDetailRows').replace('{n}', String(data.totalRows))),
+            data.sheetNames !== undefined && data.sheetNames.length > 1
+              ? h('div', { className: 'dyd-sheet-tabs' }, data.sheetNames.map((name, index) => h(Btn, {
+                key: name,
+                size: 'sm',
+                variant: index === data.sheet ? 'default' : 'ghost',
+                onClick: event => { event.stopPropagation(); setSheet(index) },
+              }, name)))
+              : null,
+            h('div', { className: 'dyd-table-wrap' },
+              h('table', { className: 'dyd-table' },
+                h('thead', null, h('tr', null, data.columns.map((column, index) => h('th', { key: index }, column)))),
+                h('tbody', null, data.rows.map((row, rowIndex) => {
+                  // Video exports rebuild the same detail panel; comment exports stay a plain table.
+                  const rowDetail = detailFromCsvRow(t, data.columns, row)
+                  return h('tr', {
+                    key: rowIndex,
+                    className: rowDetail === null ? undefined : 'dyd-row-open',
+                    ...(rowDetail === null ? {} : openDetailProps(t, () => setVideo(rowDetail), rowDetail.title)),
+                  }, data.columns.map((_, cellIndex) => h('td', {
+                    key: cellIndex, title: row[cellIndex] ?? '',
+                  }, row[cellIndex] ?? '')))
+                })))),
+            data.truncated
+              ? h('div', { className: 'dyd-muted' }, t('historyDetailTruncated').replace('{n}', String(data.rows.length)))
+              : null)
+      const overlay = h('div', { className: 'dyd-overlay', onClick: onClose },
+        h('div', {
+          className: 'dyd-modal', role: 'dialog', 'aria-modal': 'true',
+          'aria-label': t('historyDetailTitle'), onClick: event => event.stopPropagation(),
+        },
+        h('div', { className: 'dyd-modal-head' },
+          h('h3', { title: item.title }, item.title),
+          h('div', { className: 'dyd-inline-actions' },
+            h(Btn, { size: 'sm', onClick: () => onExport(item) }, t('historyExport')),
+            h(Btn, { size: 'sm', variant: 'ghost', onClick: onClose, 'aria-label': t('close') }, t('close')))),
+        h('div', { className: 'dyd-muted' }, `${t(`historyKind_${item.kind.replace(/-/g, '_')}`)} · ${item.summary} · ${fmtDate(item.createdAt)} · ${fmtBytes(item.size)} · ${item.filename}`),
+        body),
+        video === null ? null : h(VideoDetail, { t, detail: video, onClose: () => setVideo(null) }))
+      return createPortal === null ? overlay : createPortal(overlay, document.body)
+    }
+
+    /** Collapsible history list: a row opens its detail, its button exports the file. */
     function HistoryPanel({ t, history, onClear, onExport }) {
       const [open, setOpen] = useState(true)
+      const [detail, setDetail] = useState(null)
       const items = history.items
       return h('div', { className: 'dyd-section dyd-history-panel' },
         h('div', { className: 'dyd-section-head' },
@@ -666,14 +1011,24 @@ window.__ModuleLoader__.load({
             : items.length === 0
               ? h(Empty, null, t('historyEmpty'))
               : h('div', { className: 'dyd-history-list' }, items.map(item => h('div', { key: item.id, className: 'dyd-history-row' },
-                h('div', { className: 'dyd-history-main' },
-                  h('div', { className: 'dyd-history-head' },
-                    h(Chip, { tone: 'idle' }, t(`historyKind_${item.kind.replace(/-/g, '_')}`)),
-                    h('strong', { className: 'dyd-history-title', title: item.title }, item.title)),
-                  h('div', { className: 'dyd-muted' }, `${item.summary} · ${fmtDate(item.createdAt)} · ${fmtBytes(item.size)}`)),
+                h('div', {
+                  className: 'dyd-history-main dyd-history-open', role: 'button', tabIndex: 0,
+                  title: t('historyOpenHint'), 'aria-label': `${t('historyOpenHint')}: ${item.title}`,
+                  onClick: () => setDetail(item),
+                  onKeyDown: event => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    setDetail(item)
+                  },
+                },
+                h('div', { className: 'dyd-history-head' },
+                  h(Chip, { tone: 'idle' }, t(`historyKind_${item.kind.replace(/-/g, '_')}`)),
+                  h('strong', { className: 'dyd-history-title', title: item.title }, item.title)),
+                h('div', { className: 'dyd-muted' }, `${item.summary} · ${fmtDate(item.createdAt)} · ${fmtBytes(item.size)}`)),
                 h('div', { className: 'dyd-history-actions' },
                   h(Btn, { size: 'sm', onClick: () => onExport(item) }, t('historyExport')))))))
-          : null)
+          : null,
+        detail === null ? null : h(HistoryDetail, { t, item: detail, onClose: () => setDetail(null), onExport }))
     }
 
     // ---------- small components ----------
@@ -698,7 +1053,7 @@ window.__ModuleLoader__.load({
     }
 
     function keyLabel(t, name) {
-      return t({ search: 'searchKey', video: 'videoKey', comment: 'commentKey' }[name] ?? 'searchKey')
+      return t({ search: 'searchKey', video: 'videoKey', comment: 'commentKey', author: 'authorKey' }[name] ?? 'searchKey')
     }
 
     function Field({ label, hint, wide = false, children }) {
@@ -740,6 +1095,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dyd-video-headmain' },
           h('a', {
             className: 'dyd-video-title', href: video.awemeUrl, target: '_blank', rel: 'noreferrer', title: t('openOriginal'),
+            onClick: event => event.stopPropagation(),
           }, video.desc || t('untitled')),
           h('div', { className: 'dyd-result-meta' },
             h('span', null, `@${video.nickname || '—'}`),
@@ -753,9 +1109,177 @@ window.__ModuleLoader__.load({
         actions === undefined || actions === null ? null : h('div', { className: 'dyd-video-actions' }, actions))
     }
 
+    /** Exact number for the detail view; zero and missing both read as a dash. */
+    function detailNumber(value) {
+      const n = Number(value)
+      if (value === '' || value === null || value === undefined || !Number.isFinite(n) || n <= 0) return '—'
+      return fmtExact(n)
+    }
+
+    /** @param {object} video - normalized video. @returns {object} detail-view data. */
+    function detailFromVideo(t, video) {
+      const id = video.awemeId ?? ''
+      return {
+        awemeId: id,
+        title: video.desc || t('untitled'),
+        author: video.nickname || '—',
+        url: video.awemeUrl || (id === '' ? '' : `https://www.douyin.com/video/${id}`),
+        coverUrl: video.coverUrl ?? '',
+        published: fmtDate(video.createTime),
+        elapsed: video.elapsedHours === null || video.elapsedHours === undefined ? '' : fmtHours(video.elapsedHours, t),
+        capturedAt: '',
+        stats: [
+          [t('play'), video.playCount],
+          [t('like'), video.diggCount],
+          [t('comment'), video.commentCount],
+          [t('collect'), video.collectCount],
+          [t('share'), video.shareCount],
+          [t('follower'), video.followerCount],
+        ],
+        hashtags: video.hashtags ?? [],
+        profile: video.profile,
+        comments: video.comments,
+        commentsTotal: video.commentsTotal,
+      }
+    }
+
+    /** Column order of the two video-level exports, used to rebuild history rows. */
+    const CSV_VIDEO_FIELDS = {
+      keyword: ['rank', 'awemeId', 'url', 'title', 'author', 'published', 'play', 'like', 'comment', 'collect', 'share', 'followers', 'hashtags'],
+      link: ['rank', 'awemeId', 'url', 'title', 'author', 'published', 'play', 'like', 'comment', 'collect', 'share', 'followers', 'elapsed', 'capturedAt', 'hashtags', 'status', 'reason'],
+    }
+
+    /** Field order of a saved video CSV, or null when the record holds comments. */
+    function csvVideoFields(t, columns) {
+      // Creator columns are appended at the end, so only the leading columns are
+      // stable: records saved before them still open the same detail panel.
+      const sameCore = (header, width) => columns.length >= width
+        && header.slice(0, width).every((name, index) => columns[index] === name)
+      if (sameCore(t('csvKeywordHeader').split(','), CSV_VIDEO_FIELDS.keyword.length)) return CSV_VIDEO_FIELDS.keyword
+      if (sameCore(t('csvLinkHeader').split(','), CSV_VIDEO_FIELDS.link.length)) return CSV_VIDEO_FIELDS.link
+      return null
+    }
+
+    /**
+     * Rebuild the detail view from one saved history row, so a history record
+     * opens the same panel as a fresh result without calling the gateway again.
+     * @param {Function} t - locale lookup.
+     * @param {string[]} columns - saved CSV header.
+     * @param {string[]} row - saved CSV row.
+     * @returns {object|null} detail data, or null for comment records.
+     */
+    function detailFromCsvRow(t, columns, row) {
+      const fields = csvVideoFields(t, columns)
+      if (fields === null) return null
+      const value = name => {
+        const index = fields.indexOf(name)
+        return index < 0 ? '' : (row[index] ?? '')
+      }
+      const awemeId = String(value('awemeId'))
+      if (awemeId === '') return null
+      const elapsedRaw = String(value('elapsed'))
+      return {
+        awemeId,
+        title: String(value('title')) || t('untitled'),
+        author: String(value('author')) || '—',
+        url: String(value('url')) || `https://www.douyin.com/video/${awemeId}`,
+        coverUrl: '',
+        published: String(value('published')),
+        elapsed: elapsedRaw !== '' && Number.isFinite(Number(elapsedRaw)) ? fmtHours(Number(elapsedRaw), t) : elapsedRaw,
+        capturedAt: String(value('capturedAt')),
+        stats: [
+          [t('play'), value('play')],
+          [t('like'), value('like')],
+          [t('comment'), value('comment')],
+          [t('collect'), value('collect')],
+          [t('share'), value('share')],
+          [t('follower'), value('followers')],
+        ],
+        hashtags: String(value('hashtags')).split(/\s+/).filter(tag => tag.startsWith('#')).map(tag => tag.slice(1)),
+        comments: undefined,
+      }
+    }
+
+    /** Row props that open the detail panel on click, Enter and Space. */
+    function openDetailProps(t, open, label) {
+      return {
+        role: 'button', tabIndex: 0, title: t('detailHint'),
+        'aria-label': `${t('detailHint')}: ${label}`,
+        onClick: () => open(),
+        onKeyDown: event => {
+          if (event.target !== event.currentTarget) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          open()
+        },
+      }
+    }
+
+    /** Read-only detail panel for one video; result rows and history rows both open it. */
+    function VideoDetail({ t, detail, onClose }) {
+      useEffect(() => {
+        const onKey = event => { if (event.key === 'Escape') onClose() }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [onClose])
+      const comments = detail.comments
+      const overlay = h('div', {
+        className: 'dyd-overlay',
+        onClick: event => { event.stopPropagation(); onClose() },
+      },
+      h('div', {
+        className: 'dyd-modal dyd-detail', role: 'dialog', 'aria-modal': 'true',
+        'aria-label': t('detailTitle'), onClick: event => event.stopPropagation(),
+      },
+      h('div', { className: 'dyd-modal-head' },
+        h('h3', null, t('detailTitle')),
+        h(Btn, { size: 'sm', variant: 'ghost', onClick: onClose, 'aria-label': t('close') }, t('close'))),
+      h('div', { className: 'dyd-modal-body' },
+        h('div', { className: 'dyd-detail-head' },
+          detail.coverUrl === ''
+            ? h('div', { className: 'dyd-detail-cover dyd-thumb-empty' }, t('placeholder'))
+            : h('img', { className: 'dyd-detail-cover', src: detail.coverUrl, alt: '', referrerPolicy: 'no-referrer' }),
+          h('div', { className: 'dyd-detail-main' },
+            detail.url === ''
+              ? h('div', { className: 'dyd-detail-title' }, detail.title)
+              : h('a', {
+                className: 'dyd-detail-title', href: detail.url, target: '_blank', rel: 'noreferrer', title: t('openOriginal'),
+              }, detail.title),
+            h('div', { className: 'dyd-detail-meta' },
+              h('span', null, `@${detail.author}`),
+              detail.published === '' ? null : h('span', null, `${t('publishAt')} ${detail.published}`),
+              detail.elapsed === '' ? null : h('span', null, `${t('elapsed')} ${detail.elapsed}`),
+              detail.capturedAt === '' ? null : h('span', null, `${t('capturedAt')} ${detail.capturedAt}`),
+              h('span', { className: 'dyd-mono' }, `${t('detailAwemeId')} ${detail.awemeId}`)),
+            detail.hashtags.length === 0
+              ? null
+              : h('div', { className: 'dyd-tags' }, detail.hashtags.map(tag => h('span', { key: tag, className: 'dyd-tag' }, `#${tag}`))))),
+        h('div', { className: 'dyd-detail-stats' },
+          detail.stats.map(([label, value]) => h(Stat, { key: label, label, value: detailNumber(value) }))),
+        h(ProfileCard, { t, profile: detail.profile }),
+        comments === undefined
+          ? null
+          : h('div', { className: 'dyd-detail-comments' },
+            h('div', { className: 'dyd-muted' }, `${t('detailComments')} · ${t('mainComments')} ${comments.length}${detail.commentsTotal > 0 ? ` · ${t('totalComments')} ${fmtExact(detail.commentsTotal)}` : ''}`),
+            comments.length === 0
+              ? h('div', { className: 'dyd-muted' }, t('commentsEmpty'))
+              : h('div', null,
+                h(CommentThreads, { t, threads: comments, maxThreads: 20, maxReplies: 10 }),
+                comments.length > 20 || comments.some(thread => (thread.replies ?? []).length > 10)
+                  ? h('div', { className: 'dyd-muted' }, t('previewLimitFull').replace('{threads}', '20').replace('{replies}', '10'))
+                  : null)),
+        detail.url === ''
+          ? null
+          : h('div', { className: 'dyd-inline-actions' },
+            h('a', {
+              className: 'dyd-btn dyd-btn-sm', href: detail.url, target: '_blank', rel: 'noreferrer',
+            }, h(Icon, { name: 'external', size: 14 }), t('openOriginal'))))))
+      return createPortal === null ? overlay : createPortal(overlay, document.body)
+    }
+
     // ---------- keyword tab ----------
 
-    function KeywordTab({ t, notify }) {
+    function KeywordTab({ t, notify, authorReady = true }) {
       const [keyword, setKeyword] = useState('')
       const [sortType, setSortType] = useState('0')
       const [publishTime, setPublishTime] = useState('0')
@@ -764,15 +1288,20 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [result, setResult] = useState(null)
       const [withComments, setWithComments] = useState(false)
+      const [withProfiles, setWithProfiles] = useState(false)
       const [commentsLoading, setCommentsLoading] = useState(false)
+      const [profilesLoading, setProfilesLoading] = useState(false)
+      const [detailItem, setDetailItem] = useState(null)
       const [commentsProgress, setCommentsProgress] = useState({ done: 0, total: 0 })
+      const [profilesProgress, setProfilesProgress] = useState({ done: 0, total: 0 })
       const commentCollector = useRef(null)
+      const profileCollector = useRef(null)
       const history = useExportHistory('keyword')
 
-      const persistHistory = async ({ kind, title, summary, payload }) => {
-        if (payload.rows === 0) return
+      const persistHistory = async ({ kind, title, summary, filename, rows, sheets }) => {
+        if (rows === 0) return
         try {
-          const saved = await saveExportHistory({ kind, title, summary, filename: payload.filename, content: payload.content })
+          const saved = await saveExportHistory({ kind, title, summary, filename, sheets })
           if (saved.ok === false) notify(t('historyTooLarge'), 'error')
           else void history.reload()
         } catch (cause) {
@@ -819,7 +1348,7 @@ window.__ModuleLoader__.load({
           if (commentCollector.current === controller) commentCollector.current = null
           setCommentsLoading(false)
         }
-        const commentItems = items.map((item, index) => {
+        const merged = items.map((item, index) => {
           const data = collected[index]
           if (data === undefined) return item
           if (data.error !== undefined) return { ...item, commentsError: data.error }
@@ -832,36 +1361,77 @@ window.__ModuleLoader__.load({
             commentsTruncated: data.mainTruncated === true || data.repliesTruncated === true,
             commentsError: null,
           }
-        }).filter(item => item.comments !== undefined || (item.commentsError !== undefined && item.commentsError !== null))
-        if (commentItems.length > 0) {
-          const payload = commentsCsv(t, commentItems.map(item => ({
-            target: item.awemeUrl || `https://www.douyin.com/video/${item.awemeId}`,
-            video: item,
-            comments: item.comments,
-            commentsError: item.commentsError,
-            mainTruncated: item.commentsMainTruncated === true,
-          })), `douyin-keyword-comments-${safeName(keywordValue)}`)
-          const mains = commentItems.reduce((sum, item) => sum + (item.comments ?? []).length, 0)
-          const replies = commentItems.reduce((sum, item) => sum + (item.comments ?? []).reduce((n, thread) => n + (thread.replies ?? []).length, 0), 0)
-          void persistHistory({
-            kind: 'keyword-comments',
-            title: `关键词评论：${keywordValue}`,
-            summary: `${t('mainComments')} ${mains} · ${t('subComments')} ${replies}`,
-            payload,
-          })
-        }
+        })
         if (controller.signal.aborted) notify(t('stoppedComments'), 'error')
         else notify(t('commentsDone'), 'success')
+        return merged
       }
 
       const stopComments = () => { commentCollector.current?.abort() }
 
+      /** Read the creator profile of every result author, then save the creator sheet. */
+      const runProfiles = async (items, keywordValue) => {
+        const controller = new AbortController()
+        profileCollector.current = controller
+        setProfilesLoading(true)
+        setProfilesProgress({ done: 0, total: 0 })
+        let collected = new Map()
+        let fatal = ''
+        try {
+          collected = await collectProfilesForItems({
+            items,
+            signal: controller.signal,
+            onProgress: (done, total) => setProfilesProgress({ done, total }),
+            onApply: entries => {
+              setResult(current => current === null
+                ? current
+                : { ...current, items: applyProfilesToItems(current.items, entries) })
+            },
+          })
+        } catch (cause) {
+          fatal = cause.message
+        } finally {
+          if (profileCollector.current === controller) profileCollector.current = null
+          setProfilesLoading(false)
+        }
+        if (fatal !== '') { notify(fatal, 'error'); return items }
+        const merged = applyProfilesToItems(items, collected)
+        const read = creatorCount(merged)
+        if (controller.signal.aborted) notify(t('stoppedProfiles'), 'error')
+        else if (read === 0) notify(t('profilesEmpty'), 'error')
+        else if (read < new Set(items.map(item => item.secUid).filter(Boolean)).size) {
+          notify(`${t('profilesFailed')}: ${read}`, 'error')
+        } else if (withComments !== true) notify(t('profilesDone'), 'success')
+        return merged
+      }
+
+      const stopProfiles = () => { profileCollector.current?.abort() }
+
+      /**
+       * The two sheets every fetch page exports: video rows (creator columns
+       * included) and the comment rows collected for those videos.
+       * @param {object[]} items - keyword results.
+       * @param {string} keywordValue - query used for the file name.
+       */
+      const workbookSheets = (items, keywordValue) => {
+        const video = keywordCsv(t, items, keywordValue)
+        const source = item => item.awemeUrl || `https://www.douyin.com/video/${item.awemeId}`
+        return {
+          video,
+          sheets: [
+            { name: t('sheetVideos'), csv: video.content },
+            commentSheet(t, items, source),
+          ],
+        }
+      }
+
       const runSearch = async () => {
-        if (loading || commentsLoading) return
+        if (loading || commentsLoading || profilesLoading) return
         const nextKeyword = keyword.trim()
         if (nextKeyword === '') return
         setLoading(true); setError(''); setResult(null)
         setCommentsProgress({ done: 0, total: 0 })
+        setProfilesProgress({ done: 0, total: 0 })
         try {
           const body = await request('/search', {
             method: 'POST',
@@ -875,15 +1445,26 @@ window.__ModuleLoader__.load({
           })
           setResult(body)
           setLoading(false)
-          if (body.items.length > 0) {
-            void persistHistory({
+          let items = body.items
+          if (withProfiles && items.length > 0) items = (await runProfiles(items, body.keyword)) ?? items
+          if (withComments && items.length > 0) items = (await runComments(items, body.keyword)) ?? items
+          if (items.length > 0) {
+            const { video, sheets } = workbookSheets(items, body.keyword)
+            const mains = items.reduce((sum, item) => sum + (item.comments ?? []).length, 0)
+            const replies = items.reduce((sum, item) => sum + (item.comments ?? []).reduce((n, thread) => n + (thread.replies ?? []).length, 0), 0)
+            const creators = creatorCount(items)
+            const parts = [`${items.length} 条视频`]
+            if (mains > 0) parts.push(`评论 ${mains}${replies > 0 ? `+${replies}` : ''}`)
+            if (creators > 0) parts.push(`达人 ${creators}`)
+            await persistHistory({
               kind: 'keyword',
               title: `关键词：${body.keyword}`,
-              summary: `${body.items.length} 条视频`,
-              payload: keywordCsv(t, body.items, body.keyword),
+              summary: parts.join(' · '),
+              filename: video.filename,
+              rows: video.rows,
+              sheets,
             })
           }
-          if (withComments && body.items.length > 0) await runComments(body.items, body.keyword)
         } catch (cause) {
           setError(cause.message)
           setLoading(false)
@@ -893,23 +1474,10 @@ window.__ModuleLoader__.load({
       const exportResult = () => {
         const items = result?.items ?? []
         if (items.length === 0) { notify(t('noExport'), 'error'); return }
-        const payload = keywordCsv(t, items, result?.keyword ?? keyword)
-        downloadText(payload.filename, payload.content)
-        notify(t('exported').replace('{n}', String(payload.rows)))
-      }
-
-      const exportComments = () => {
-        const items = (result?.items ?? []).filter(item => item.comments !== undefined || (item.commentsError !== undefined && item.commentsError !== null))
-        if (items.length === 0) { notify(t('noExport'), 'error'); return }
-        const payload = commentsCsv(t, items.map(item => ({
-          target: item.awemeUrl || `https://www.douyin.com/video/${item.awemeId}`,
-          video: item,
-          comments: item.comments,
-          commentsError: item.commentsError,
-          mainTruncated: item.commentsMainTruncated === true,
-        })), `douyin-keyword-comments-${safeName(result?.keyword ?? keyword)}`)
-        downloadText(payload.filename, payload.content)
-        notify(t('exported').replace('{n}', String(payload.rows)))
+        const { video, sheets } = workbookSheets(items, result?.keyword ?? keyword)
+        void downloadSheets(video.filename, sheets)
+          .then(() => notify(t('exported').replace('{n}', String(video.rows))))
+          .catch(cause => notify(cause.message, 'error'))
       }
 
       const clearHistory = async () => {
@@ -924,8 +1492,9 @@ window.__ModuleLoader__.load({
         downloadFromApi(`/export-history/export?id=${item.id}`).catch(cause => notify(cause.message, 'error'))
       }
 
-      const hasComments = (result?.items ?? []).some(item => item.comments !== undefined || (item.commentsError !== undefined && item.commentsError !== null))
-      const filtering = loading || commentsLoading
+      const filtering = loading || commentsLoading || profilesLoading
+      const collecting = profilesLoading || commentsLoading
+      const activeProgress = profilesLoading ? profilesProgress : commentsProgress
 
       return h('div', { className: 'dyd-stack' },
         h('div', { className: 'dyd-search-card' },
@@ -938,8 +1507,10 @@ window.__ModuleLoader__.load({
                 onKeyDown: event => { if (event.nativeEvent?.isComposing === true) return; if (event.key === 'Enter') void runSearch() },
                 'aria-label': t('keyword'),
               })),
-            h(Btn, { variant: 'primary', busy: loading, disabled: commentsLoading, onClick: runSearch },
-              loading ? t('searching') : commentsLoading ? t('collectingComments') : t('search'))),
+            h(Btn, { variant: 'primary', busy: loading, disabled: commentsLoading || profilesLoading, onClick: runSearch },
+              loading
+                ? t('searching')
+                : profilesLoading ? t('collectingProfiles') : commentsLoading ? t('collectingComments') : t('search'))),
           h('div', { className: 'dyd-search-filters' },
             h('label', null, h('span', null, t('sort')),
               h('select', { value: sortType, disabled: filtering, onChange: event => setSortType(event.target.value) },
@@ -960,9 +1531,17 @@ window.__ModuleLoader__.load({
                 type: 'checkbox', checked: withComments, disabled: filtering,
                 onChange: event => setWithComments(event.target.checked),
               }),
-              h('span', null, t('withFullComments')))),
+              h('span', null, t('withFullComments'))),
+            h('label', { className: 'dyd-check-inline', title: t('profilesHint') },
+              h('input', {
+                type: 'checkbox', checked: withProfiles, disabled: filtering,
+                onChange: event => setWithProfiles(event.target.checked),
+              }),
+              h('span', null, t('withProfiles')))),
           h('div', { className: 'dyd-field-hint dyd-search-hint' }, t('searchHint')),
           withComments ? h('div', { className: 'dyd-field-hint dyd-search-hint' }, t('fullCommentsHint')) : null,
+          withProfiles ? h('div', { className: 'dyd-field-hint dyd-search-hint' }, t('profilesHint')) : null,
+          withProfiles && !authorReady ? h('div', { className: 'dyd-field-hint dyd-search-hint dyd-hint-warn' }, t('profilesNeedKey')) : null,
           error === '' ? null : h('div', { className: 'dyd-error' }, error)),
         result === null
           ? (loading ? h('div', { className: 'dyd-loading' }, h(Spinner), t('loading')) : h(Empty, null, t('noResults')))
@@ -972,22 +1551,27 @@ window.__ModuleLoader__.load({
                 h('h3', null, t('results')),
                 h('span', { className: 'dyd-muted' }, t('resultCount').replace('{n}', String(result.total)))),
               h('div', { className: 'dyd-inline-actions' },
-                hasComments ? h(Btn, { size: 'sm', variant: 'ghost', disabled: commentsLoading, onClick: exportComments },
-                  h(Icon, { name: 'download', size: 14 }), t('exportComments')) : null,
-                h(Btn, { size: 'sm', variant: 'ghost', onClick: exportResult },
+                h(Btn, { size: 'sm', variant: 'ghost', disabled: collecting, onClick: exportResult, title: t('exportSheetsHint') },
                   h(Icon, { name: 'download', size: 14 }), t('exportCsv')))),
-            commentsLoading || commentsProgress.total > 0
+            collecting || activeProgress.total > 0
               ? h('div', { className: 'dyd-collect-bar' },
-                commentsLoading ? h(Btn, { size: 'sm', variant: 'danger', onClick: stopComments }, t('stopComments')) : null,
-                h('span', { className: 'dyd-muted' }, t('commentsProgress').replace('{done}', String(commentsProgress.done)).replace('{total}', String(commentsProgress.total))))
+                profilesLoading
+                  ? h(Btn, { size: 'sm', variant: 'danger', onClick: stopProfiles }, t('stopProfiles'))
+                  : commentsLoading ? h(Btn, { size: 'sm', variant: 'danger', onClick: stopComments }, t('stopComments')) : null,
+                h('span', { className: 'dyd-muted' },
+                  (profilesLoading ? t('profilesProgress') : t('commentsProgress'))
+                    .replace('{done}', String(activeProgress.done)).replace('{total}', String(activeProgress.total))))
               : null,
-            commentsLoading
-              ? h('div', { className: 'dyd-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': commentsProgress.total === 0 ? 0 : Math.round(commentsProgress.done / commentsProgress.total * 100) },
-                h('div', { className: 'dyd-progress-bar', style: { width: `${commentsProgress.total === 0 ? 0 : Math.round(commentsProgress.done / commentsProgress.total * 100)}%` } }))
+            collecting
+              ? h('div', { className: 'dyd-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': activeProgress.total === 0 ? 0 : Math.round(activeProgress.done / activeProgress.total * 100) },
+                h('div', { className: 'dyd-progress-bar', style: { width: `${activeProgress.total === 0 ? 0 : Math.round(activeProgress.done / activeProgress.total * 100)}%` } }))
               : null,
             result.items.length === 0
               ? h(Empty, null, t('noMatches'))
-              : h('div', { className: 'dyd-results' }, result.items.map((item, index) => h('div', { key: item.awemeId, className: 'dyd-result' },
+              : h('div', { className: 'dyd-results' }, result.items.map((item, index) => h('div', {
+                key: item.awemeId, className: 'dyd-result dyd-result-clickable',
+                ...openDetailProps(t, () => setDetailItem(item), item.desc || t('untitled')),
+              },
                 h('div', { className: 'dyd-rank' }, String(index + 1).padStart(2, '0')),
                 !item.coverUrl
                   ? h('div', { className: 'dyd-thumb dyd-thumb-empty' }, t('placeholder'))
@@ -996,6 +1580,7 @@ window.__ModuleLoader__.load({
                   h('a', {
                     className: 'dyd-result-title', href: item.awemeUrl || `https://www.douyin.com/video/${item.awemeId}`,
                     target: '_blank', rel: 'noreferrer', title: t('openOriginal'),
+                    onClick: event => event.stopPropagation(),
                   }, item.desc || t('untitled')),
                   h('div', { className: 'dyd-result-meta' },
                     h('span', null, `@${item.nickname || '—'}`),
@@ -1007,6 +1592,7 @@ window.__ModuleLoader__.load({
                     h('span', null, `${t('comment')} ${fmtCount(item.commentCount)}`),
                     h('span', null, `${t('collect')} ${fmtCount(item.collectCount)}`),
                     h('span', null, `${t('share')} ${fmtCount(item.shareCount)}`)),
+                  h(ProfileLine, { t, profile: item.profile, error: item.profileError }),
                   item.comments !== undefined
                     ? (item.comments.length === 0
                       ? h('div', { className: 'dyd-muted' }, t('commentsEmpty'))
@@ -1016,19 +1602,31 @@ window.__ModuleLoader__.load({
                     : item.commentsError
                       ? h('div', { className: 'dyd-error dyd-error-sm' }, `${t('collectFailed')}: ${item.commentsError}`)
                       : null))))),
-        h(HistoryPanel, { t, history, onClear: clearHistory, onExport: exportHistoryItem }))
+        h(HistoryPanel, { t, history, onClear: clearHistory, onExport: exportHistoryItem }),
+        detailItem === null
+          ? null
+          : h(VideoDetail, {
+            t,
+            detail: detailFromVideo(t, detailItem),
+            onClose: () => setDetailItem(null),
+          }))
     }
 
     // ---------- link tab ----------
 
-    function LinkResultRow({ t, item, index }) {
+    function LinkResultRow({ t, item, index, onOpen }) {
       if (item.ok !== true) {
         return h('div', { className: 'dyd-result dyd-result-error' },
           h('div', { className: 'dyd-rank' }, String(index + 1).padStart(2, '0')),
-          h('div', { className: 'dyd-error dyd-error-sm' }, `${t('readFailed')}: ${item.target} — ${item.error}`))
+          h('div', { className: 'dyd-error dyd-error-sm' },
+            h('div', { className: 'dyd-error-reason' }, `${t('readFailed')}: ${item.error}`),
+            h('div', { className: 'dyd-error-target' }, item.target)))
       }
       const video = item.video
-      return h('div', { className: 'dyd-result' },
+      return h('div', {
+        className: 'dyd-result dyd-result-clickable',
+        ...openDetailProps(t, onOpen, video.desc || t('untitled')),
+      },
         h('div', { className: 'dyd-rank' }, String(index + 1).padStart(2, '0')),
         !video.coverUrl
           ? h('div', { className: 'dyd-thumb dyd-thumb-empty' }, t('placeholder'))
@@ -1036,6 +1634,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dyd-result-main' },
           h('a', {
             className: 'dyd-result-title', href: video.awemeUrl, target: '_blank', rel: 'noreferrer', title: t('openOriginal'),
+            onClick: event => event.stopPropagation(),
           }, video.desc || t('untitled')),
           h('div', { className: 'dyd-result-meta' },
             h('span', null, `@${video.nickname || '—'}`),
@@ -1048,6 +1647,7 @@ window.__ModuleLoader__.load({
             h('span', null, `${t('comment')} ${fmtCount(video.commentCount)}`),
             h('span', null, `${t('collect')} ${fmtCount(video.collectCount)}`),
             h('span', null, `${t('share')} ${fmtCount(video.shareCount)}`)),
+          h(ProfileLine, { t, profile: item.profile, error: item.profileError }),
           item.comments !== undefined
             ? (item.comments.length === 0
               ? h('div', { className: 'dyd-muted' }, t('commentsEmpty'))
@@ -1059,13 +1659,15 @@ window.__ModuleLoader__.load({
               : null))
     }
 
-    function LinkTab({ t, notify }) {
+    function LinkTab({ t, notify, authorReady = true }) {
       const [text, setText] = useState('')
       const [loading, setLoading] = useState(false)
       const [phase, setPhase] = useState('read')
       const [progress, setProgress] = useState({ done: 0, total: 0 })
       const [commentsProgress, setCommentsProgress] = useState({ done: 0, total: 0 })
+      const [profilesProgress, setProfilesProgress] = useState({ done: 0, total: 0 })
       const [withComments, setWithComments] = useState(false)
+      const [withProfiles, setWithProfiles] = useState(false)
       const [results, setResults] = useState(null)
       const [error, setError] = useState('')
       const [importing, setImporting] = useState(false)
@@ -1073,24 +1675,36 @@ window.__ModuleLoader__.load({
       const [imported, setImported] = useState(null)
       const fileInput = useRef(null)
       const collector = useRef(null)
+      const [detailVideo, setDetailVideo] = useState(null)
 
       const detected = extractTargets(text, 5000)
       const targets = detected.slice(0, 200)
       const list = (results ?? []).filter(Boolean)
       const succeeded = list.filter(item => item.ok === true)
-      const hasComments = list.some(item => item.ok === true && (item.comments !== undefined || (item.commentsError !== undefined && item.commentsError !== null)))
-      const activeProgress = phase === 'comments' ? commentsProgress : progress
-      const activeLabel = phase === 'comments' ? 'commentsProgress' : 'progress'
+      const activeProgress = phase === 'comments' ? commentsProgress : phase === 'profiles' ? profilesProgress : progress
+      const activeLabel = phase === 'comments' ? 'commentsProgress' : phase === 'profiles' ? 'profilesProgress' : 'progress'
       const history = useExportHistory('link')
 
-      const persistHistory = async ({ kind, title, summary, payload }) => {
-        if (payload.rows === 0) return
+      const persistHistory = async ({ kind, title, summary, filename, rows, sheets }) => {
+        if (rows === 0) return
         try {
-          const saved = await saveExportHistory({ kind, title, summary, filename: payload.filename, content: payload.content })
+          const saved = await saveExportHistory({ kind, title, summary, filename, sheets })
           if (saved.ok === false) notify(t('historyTooLarge'), 'error')
           else void history.reload()
         } catch (cause) {
           notify(`${t('historySaveFailed')}: ${cause.message}`, 'error')
+        }
+      }
+
+      /** The two sheets a link run exports: video rows plus the comment rows. */
+      const workbookSheets = items => {
+        const video = linkCsv(t, items)
+        return {
+          video,
+          sheets: [
+            { name: t('sheetVideos'), csv: video.content },
+            commentSheet(t, items, item => item.target || item.video?.awemeUrl || ''),
+          ],
         }
       }
 
@@ -1127,6 +1741,7 @@ window.__ModuleLoader__.load({
         setError(''); setLoading(true); setResults(null); setPhase('read')
         setProgress({ done: 0, total: items.length })
         setCommentsProgress({ done: 0, total: 0 })
+        setProfilesProgress({ done: 0, total: 0 })
         const output = new Array(items.length)
         let next = 0
         let done = 0
@@ -1149,19 +1764,58 @@ window.__ModuleLoader__.load({
         await Promise.all([worker(), worker()])
         const okIndexes = []
         output.forEach((item, index) => { if (item?.ok === true) okIndexes.push(index) })
-        if (okIndexes.length > 0) {
-          void persistHistory({
+        /** Save whatever has been read so far, including a stopped run. */
+        const saveRun = async () => {
+          const filled = output.filter(entry => entry !== undefined)
+          if (filled.length === 0) return
+          const { video, sheets } = workbookSheets(filled)
+          const okCount = filled.filter(item => item.ok === true).length
+          const mains = filled.reduce((sum, item) => sum + (item.comments ?? []).length, 0)
+          const replies = filled.reduce((sum, item) => sum + (item.comments ?? []).reduce((n, thread) => n + (thread.replies ?? []).length, 0), 0)
+          const creators = creatorCount(filled)
+          const parts = [`成功 ${okCount} / ${items.length} 条链接`]
+          if (mains > 0) parts.push(`评论 ${mains}${replies > 0 ? `+${replies}` : ''}`)
+          if (creators > 0) parts.push(`达人 ${creators}`)
+          await persistHistory({
             kind: 'link',
-            title: `链接取数 · ${okIndexes.length} 条`,
-            summary: `成功 ${okIndexes.length} / ${items.length} 条链接`,
-            payload: linkCsv(t, okIndexes.map(index => output[index])),
+            title: `链接取数 · ${okCount} 条`,
+            summary: parts.join(' · '),
+            filename: video.filename,
+            rows: video.rows,
+            sheets,
           })
         }
         if (signal.aborted) {
           if (collector.current === controller) collector.current = null
+          await saveRun()
           setLoading(false)
           notify(t('stoppedRead'), 'error')
           return
+        }
+        if (withProfiles && okIndexes.length > 0) {
+          setPhase('profiles')
+          setProfilesProgress({ done: 0, total: 0 })
+          let fatal = ''
+          try {
+            await collectProfilesForItems({
+              items: okIndexes.map(index => output[index]),
+              signal,
+              onProgress: (count, total) => setProfilesProgress({ done: count, total }),
+              onApply: entries => {
+                for (const index of okIndexes) {
+                  const entry = entries.get(itemSecUid(output[index] ?? {}))
+                  if (entry === undefined) continue
+                  output[index] = entry.profile === undefined
+                    ? { ...output[index], profile: undefined, profileError: entry.error ?? '未知错误' }
+                    : { ...output[index], profile: entry.profile, profileError: null }
+                }
+                setResults(output.slice())
+              },
+            })
+          } catch (cause) {
+            fatal = cause.message
+          }
+          if (fatal !== '') notify(fatal, 'error')
         }
         if (withComments && okIndexes.length > 0) {
           setPhase('comments')
@@ -1190,23 +1844,7 @@ window.__ModuleLoader__.load({
             },
           })
         }
-        const commentItems = okIndexes.map(index => output[index]).filter(item => item !== undefined && (item.comments !== undefined || (item.commentsError !== undefined && item.commentsError !== null)))
-        if (commentItems.length > 0) {
-          const mains = commentItems.reduce((sum, item) => sum + (item.comments ?? []).length, 0)
-          const replies = commentItems.reduce((sum, item) => sum + (item.comments ?? []).reduce((n, thread) => n + (thread.replies ?? []).length, 0), 0)
-          void persistHistory({
-            kind: 'link-comments',
-            title: `链接评论 · ${commentItems.length} 条`,
-            summary: `${t('mainComments')} ${mains} · ${t('subComments')} ${replies}`,
-            payload: commentsCsv(t, commentItems.map(item => ({
-              target: item.target,
-              video: item.video,
-              comments: item.comments,
-              commentsError: item.commentsError,
-              mainTruncated: item.commentsMainTruncated === true,
-            })), 'douyin-links-comments'),
-          })
-        }
+        await saveRun()
         if (collector.current === controller) collector.current = null
         setLoading(false)
         if (signal.aborted) { notify(t('stoppedRead'), 'error'); return }
@@ -1219,24 +1857,11 @@ window.__ModuleLoader__.load({
       }
 
       const exportAll = () => {
-        if (succeeded.length === 0) { notify(t('noExport'), 'error'); return }
-        const payload = linkCsv(t, succeeded)
-        downloadText(payload.filename, payload.content)
-        notify(t('exported').replace('{n}', String(payload.rows)))
-      }
-
-      const exportComments = () => {
-        const items = list.filter(item => item.ok === true && (item.comments !== undefined || item.commentsError))
-        if (items.length === 0) { notify(t('noExport'), 'error'); return }
-        const payload = commentsCsv(t, items.map(item => ({
-          target: item.target,
-          video: item.video,
-          comments: item.comments,
-          commentsError: item.commentsError,
-          mainTruncated: item.commentsMainTruncated === true,
-        })), 'douyin-links-comments')
-        downloadText(payload.filename, payload.content)
-        notify(t('exported').replace('{n}', String(payload.rows)))
+        if (list.length === 0) { notify(t('noExport'), 'error'); return }
+        const { video, sheets } = workbookSheets(list)
+        void downloadSheets(video.filename, sheets)
+          .then(() => notify(t('exported').replace('{n}', String(video.rows))))
+          .catch(cause => notify(cause.message, 'error'))
       }
 
       const clearHistory = async () => {
@@ -1280,12 +1905,22 @@ window.__ModuleLoader__.load({
                 type: 'checkbox', checked: withComments, disabled: loading,
                 onChange: event => setWithComments(event.target.checked),
               }),
-              h('span', null, t('withFullComments')))),
+              h('span', null, t('withFullComments'))),
+            h('label', { className: 'dyd-check-inline', title: t('profilesHint') },
+              h('input', {
+                type: 'checkbox', checked: withProfiles, disabled: loading,
+                onChange: event => setWithProfiles(event.target.checked),
+              }),
+              h('span', null, t('withProfiles')))),
           withComments ? h('div', { className: 'dyd-field-hint' }, t('fullCommentsHint')) : null,
+          withProfiles ? h('div', { className: 'dyd-field-hint' }, t('profilesHint')) : null,
+          withProfiles && !authorReady ? h('div', { className: 'dyd-field-hint dyd-hint-warn' }, t('profilesNeedKey')) : null,
           targets.length === 0 ? null : h('div', { className: 'dyd-field-hint' }, t('readEstimate').replace('{links}', String(targets.length))),
           h('div', { className: 'dyd-collect-bar' },
             h(Btn, { variant: 'primary', busy: loading, disabled: targets.length === 0, onClick: load },
-              loading ? (phase === 'comments' ? t('collectingComments') : t('reading')) : t('startRead')),
+              loading
+                ? (phase === 'comments' ? t('collectingComments') : phase === 'profiles' ? t('collectingProfiles') : t('reading'))
+                : t('startRead')),
             loading ? h(Btn, { size: 'sm', variant: 'danger', onClick: stop }, t('stopRead')) : null,
             loading || activeProgress.total > 0
               ? h('span', { className: 'dyd-muted' }, t(activeLabel).replace('{done}', String(activeProgress.done)).replace('{total}', String(activeProgress.total)))
@@ -1303,14 +1938,16 @@ window.__ModuleLoader__.load({
                 h('h3', null, t('readResults')),
                 h('span', { className: 'dyd-muted' }, t('readSummary').replace('{ok}', String(succeeded.length)).replace('{total}', String(list.length)))),
               h('div', { className: 'dyd-inline-actions' },
-                hasComments ? h(Btn, { size: 'sm', variant: 'ghost', onClick: exportComments, disabled: loading },
-                  h(Icon, { name: 'download', size: 14 }), t('exportComments')) : null,
-                h(Btn, { size: 'sm', variant: 'ghost', onClick: exportAll, disabled: loading || succeeded.length === 0 },
+                h(Btn, { size: 'sm', variant: 'ghost', onClick: exportAll, disabled: loading || list.length === 0, title: t('exportSheetsHint') },
                   h(Icon, { name: 'download', size: 14 }), t('exportCsv')))),
             list.length === 1 && list[0].ok === true
-              ? h('div', { className: 'dyd-video-card' },
+              ? h('div', {
+                className: 'dyd-video-card dyd-result-clickable',
+                ...openDetailProps(t, () => setDetailVideo(list[0].video), list[0].video.desc || t('untitled')),
+              },
                 h(VideoHead, { t, video: list[0].video }),
                 h(VideoStats, { video: list[0].video, t }),
+                h(ProfileLine, { t, profile: list[0].profile, error: list[0].profileError }),
                 list[0].comments !== undefined
                   ? (list[0].comments.length === 0
                     ? h('div', { className: 'dyd-muted' }, t('commentsEmpty'))
@@ -1322,8 +1959,16 @@ window.__ModuleLoader__.load({
                     : null)
               : h('div', { className: 'dyd-results' }, list.map((item, index) => h(LinkResultRow, {
                 key: `${item.target}-${index}`, t, item, index,
+                onOpen: () => setDetailVideo(item.video),
               })))),
-        h(HistoryPanel, { t, history, onClear: clearHistory, onExport: exportHistoryItem }))
+        h(HistoryPanel, { t, history, onClear: clearHistory, onExport: exportHistoryItem }),
+        detailVideo === null
+          ? null
+          : h(VideoDetail, {
+            t,
+            detail: detailFromVideo(t, detailVideo),
+            onClose: () => setDetailVideo(null),
+          }))
     }
 
     // ---------- comments tab ----------
@@ -1373,7 +2018,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dyd-comment-preview' },
         h('button', {
           type: 'button', className: 'dyd-comment-toggle', 'aria-expanded': open,
-          onClick: () => setOpen(value => !value),
+          onClick: event => { event.stopPropagation(); setOpen(value => !value) },
         }, label),
         open
           ? h('div', { className: 'dyd-comment-preview-body' },
@@ -1381,6 +2026,56 @@ window.__ModuleLoader__.load({
             limited ? h('div', { className: 'dyd-muted' }, t('previewLimitFull').replace('{threads}', '10').replace('{replies}', '5')) : null,
             error === undefined || error === null ? null : h('div', { className: 'dyd-error dyd-error-sm' }, `${t('collectFailed')}: ${error}`))
           : null)
+    }
+
+    /** Compact creator strip under one result row. */
+    function ProfileLine({ t, profile, error }) {
+      if (profile === undefined || profile === null) {
+        if (error === undefined || error === null || error === '') return null
+        return h('div', { className: 'dyd-profile-line dyd-profile-failed' }, `${t('profilesFailed')}: ${error}`)
+      }
+      const bio = String(profile.signature ?? '').replace(/\s+/g, ' ').trim()
+      return h('div', { className: 'dyd-profile-line' },
+        profile.avatarUrl ? h('img', {
+          className: 'dyd-avatar', src: profile.avatarUrl, alt: t('profileAvatar'), loading: 'lazy', referrerPolicy: 'no-referrer',
+        }) : null,
+        h('span', { className: 'dyd-profile-name' }, `@${profile.nickname || '—'}`),
+        h('span', null, `${t('profileWorks')} ${fmtCount(profile.awemeCount)}`),
+        h('span', null, `${t('profileFavorited')} ${fmtCount(profile.totalFavorited)}`),
+        h('span', null, `${t('profileFollowing')} ${fmtCount(profile.followingCount)}`),
+        bio === '' ? null : h('span', { className: 'dyd-profile-bio', title: profile.signature }, bio),
+        profile.homeUrl ? h('a', {
+          className: 'dyd-profile-home', href: profile.homeUrl, target: '_blank', rel: 'noreferrer',
+          onClick: event => event.stopPropagation(),
+        }, t('profileHome')) : null)
+    }
+
+    /** Full creator block inside the video detail modal. */
+    function ProfileCard({ t, profile }) {
+      if (profile === undefined || profile === null) return null
+      const bio = String(profile.signature ?? '')
+      return h('div', { className: 'dyd-profile-card' },
+        h('div', { className: 'dyd-muted' }, t('profileCardTitle')),
+        h('div', { className: 'dyd-profile-head' },
+          profile.avatarUrl
+            ? h('img', { className: 'dyd-avatar-lg', src: profile.avatarUrl, alt: t('profileAvatar'), referrerPolicy: 'no-referrer' })
+            : h('div', { className: 'dyd-avatar-lg dyd-thumb-empty' }, t('placeholder')),
+          h('div', { className: 'dyd-profile-ident' },
+            h('strong', null, profile.nickname || '—'),
+            h('div', { className: 'dyd-muted' },
+              profile.uniqueId === '' ? null : h('span', { className: 'dyd-mono' }, `${t('profileHandle')} ${profile.uniqueId}`),
+              profile.region === '' ? null : h('span', { className: 'dyd-mono' }, ` · ${t('profileRegion')} ${profile.region}`))),
+          profile.homeUrl ? h('a', {
+            className: 'dyd-btn dyd-btn-sm', href: profile.homeUrl, target: '_blank', rel: 'noreferrer',
+          }, t('profileHome')) : null),
+        h('div', { className: 'dyd-profile-stats' },
+          h(Stat, { label: t('follower'), value: detailNumber(profile.followerCount) }),
+          h(Stat, { label: t('profileWorks'), value: detailNumber(profile.awemeCount) }),
+          h(Stat, { label: t('profileFavorited'), value: detailNumber(profile.totalFavorited) }),
+          h(Stat, { label: t('profileFollowing'), value: detailNumber(profile.followingCount) })),
+        bio === '' ? null : h('div', null,
+          h('div', { className: 'dyd-muted' }, t('profileBio')),
+          h('div', { className: 'dyd-profile-bio-full' }, bio)))
     }
 
     function CommentLinkCard({ t, item }) {
@@ -1446,7 +2141,10 @@ window.__ModuleLoader__.load({
       const persistHistory = async ({ kind, title, summary, payload }) => {
         if (payload.rows === 0) return
         try {
-          const saved = await saveExportHistory({ kind, title, summary, filename: payload.filename, content: payload.content })
+          const saved = await saveExportHistory({
+            kind, title, summary, filename: payload.filename,
+            sheets: [{ name: t('sheetComments'), csv: payload.content }],
+          })
           if (saved.ok === false) notify(t('historyTooLarge'), 'error')
           else void history.reload()
         } catch (cause) {
@@ -1569,8 +2267,9 @@ window.__ModuleLoader__.load({
           commentsError: item.ok === false ? item.error : null,
           mainTruncated: item.mainTruncated === true,
         })), 'douyin-comments')
-        downloadText(payload.filename, payload.content)
-        notify(t('exported').replace('{n}', String(payload.rows)))
+        void downloadXlsx(payload.filename, payload.content, t('sheetComments'))
+          .then(() => notify(t('exported').replace('{n}', String(payload.rows))))
+          .catch(cause => notify(cause.message, 'error'))
       }
 
       const list = (results ?? []).filter(Boolean)
@@ -1666,6 +2365,7 @@ window.__ModuleLoader__.load({
         searchApiKey: '',
         videoApiKey: '',
         commentApiKey: '',
+        authorApiKey: '',
       })
       const [saving, setSaving] = useState(false)
       const [saved, setSaved] = useState(false)
@@ -1685,7 +2385,7 @@ window.__ModuleLoader__.load({
       }
       useEffect(() => {
         if (active) void loadUsage()
-      }, [active, settings.hasSearchKey, settings.hasVideoKey, settings.hasCommentKey])
+      }, [active, settings.hasSearchKey, settings.hasVideoKey, settings.hasCommentKey, settings.hasAuthorKey])
       const save = async () => {
         setSaving(true); setSaved(false)
         try {
@@ -1694,11 +2394,12 @@ window.__ModuleLoader__.load({
             ['searchApiKey', form.searchApiKey],
             ['videoApiKey', form.videoApiKey],
             ['commentApiKey', form.commentApiKey],
+            ['authorApiKey', form.authorApiKey],
           ]) {
             if (String(value).trim() !== '') payload[field] = String(value).trim()
           }
           await request('/settings', { method: 'POST', body: JSON.stringify(payload) })
-          setForm(current => ({ ...current, searchApiKey: '', videoApiKey: '', commentApiKey: '' }))
+          setForm(current => ({ ...current, searchApiKey: '', videoApiKey: '', commentApiKey: '', authorApiKey: '' }))
           setSaved(true); await refresh(); if (active) await loadUsage()
         } catch (cause) { notify(cause.message, 'error') } finally { setSaving(false) }
       }
@@ -1717,7 +2418,15 @@ window.__ModuleLoader__.load({
             h(Field, { label: t('videoKey'), hint: settings.hasVideoKey ? settings.videoKeyPreview : t('keyPlaceholder') },
               h('input', { type: 'password', value: form.videoApiKey, placeholder: settings.videoKeyPreview ?? '', onChange: event => setForm({ ...form, videoApiKey: event.target.value }) })),
             h(Field, { label: t('commentKey'), hint: settings.hasCommentKey ? settings.commentKeyPreview : t('keyPlaceholder') },
-              h('input', { type: 'password', value: form.commentApiKey, placeholder: settings.commentKeyPreview ?? '', onChange: event => setForm({ ...form, commentApiKey: event.target.value }) }))),
+              h('input', { type: 'password', value: form.commentApiKey, placeholder: settings.commentKeyPreview ?? '', onChange: event => setForm({ ...form, commentApiKey: event.target.value }) })),
+            h(Field, {
+              label: t('authorKey'),
+              hint: settings.hasAuthorKey ? `${settings.authorKeyPreview} · ${t('authorKeyHint')}` : t('authorKeyHint'),
+            },
+            h('input', {
+              type: 'password', value: form.authorApiKey, placeholder: settings.authorKeyPreview ?? '',
+              onChange: event => setForm({ ...form, authorApiKey: event.target.value }),
+            }))),
           h('div', { className: 'dyd-form-actions' },
             h(Btn, { variant: 'primary', busy: saving, onClick: save }, saving ? t('saving') : t('save')),
             h(Btn, {
@@ -1742,7 +2451,7 @@ window.__ModuleLoader__.load({
           usage === null
             ? (usageLoading ? h('div', { className: 'dyd-loading' }, h(Spinner), t('loading')) : h(Empty, null, t('usageRefresh')))
             : h('div', { className: 'dyd-usage-grid' },
-              [['search', 'searchKey'], ['video', 'videoKey'], ['comment', 'commentKey']].map(([kind, labelKey]) => {
+              [['search', 'searchKey'], ['video', 'videoKey'], ['comment', 'commentKey'], ['author', 'authorKey']].map(([kind, labelKey]) => {
                 const item = usage.keys?.[kind] ?? { configured: false, used: 0, remaining: null, checkedAt: null, error: null }
                 return h('div', { key: kind, className: 'dyd-usage-card' },
                   h('div', { className: 'dyd-usage-head' },
@@ -1762,7 +2471,7 @@ window.__ModuleLoader__.load({
             h('span', null, t('counts')),
             h('code', null, `videos ${status?.counts?.videos ?? 0} · comments ${status?.counts?.comments ?? 0}`)),
           h('div', { className: 'dyd-kv' },
-            h('span', null, t('version')), h('code', null, 'dsh-plugin-douyin-insight 1.5.0'))))
+            h('span', null, t('version')), h('code', null, `dsh-plugin-douyin-insight ${status?.version || '—'}`))))
     }
 
     // ---------- panel ----------
@@ -1793,10 +2502,11 @@ window.__ModuleLoader__.load({
 .dyd-search-filters label { display:flex; align-items:center; gap:6px; color:var(--dsw-alias-label-secondary); font-size:12px; }
 .dyd-search-filters select, .dyd-options select { border:1px solid var(--dsw-alias-border-l1); border-radius:6px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); padding:5px 6px; font:inherit; }
 .dyd-search-hint { margin-top:8px; }
+.dyd-hint-warn { color:var(--dsw-alias-state-warn-primary); }
 .dyd-link-hint { margin-top:8px; }
 .dyd-check-inline { display:flex; align-items:center; gap:6px; color:var(--dsw-alias-label-secondary); font-size:12px; }
 .dyd-check-inline input { accent-color:var(--dsw-alias-brand-primary); }
-.dyd-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid var(--dsw-alias-border-l2); border-radius:7px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); font:inherit; cursor:pointer; white-space:nowrap; }
+.dyd-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid var(--dsw-alias-border-l2); border-radius:7px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); font:inherit; cursor:pointer; white-space:nowrap; text-decoration:none; }
 .dyd-btn-md { padding:8px 14px; }
 .dyd-btn-sm { padding:4px 9px; font-size:12px; }
 /* Primary must opt out of the generic hover fill: .dyd-btn:hover outranks .dyd-btn-primary (0,2,0 vs 0,1,0) and would repaint the brand fill with a light surface, leaving white text invisible. */
@@ -1819,15 +2529,36 @@ window.__ModuleLoader__.load({
 .dyd-mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; color:var(--dsw-alias-label-secondary); }
 .dyd-results { display:flex; flex-direction:column; gap:8px; }
 .dyd-history-panel { margin-top:0; }
+.dyd-sheet-tabs { display:flex; flex-wrap:wrap; gap:6px; }
 .dyd-history-list { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
 .dyd-history-row { display:flex; align-items:center; gap:12px; border:1px solid var(--dsw-alias-border-l1); border-radius:10px; background:var(--dsw-alias-bg-layer-1); padding:9px 11px; }
 .dyd-history-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
 .dyd-history-head { display:flex; align-items:center; gap:8px; min-width:0; }
 .dyd-history-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
 .dyd-history-actions { flex:none; }
+.dyd-history-main.dyd-history-open { cursor:pointer; border-radius:8px; margin:-6px; padding:6px; }
+.dyd-history-main.dyd-history-open:hover { background:var(--dsw-alias-bg-layer-2); }
+.dyd-history-main.dyd-history-open:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:1px; }
+.dyd-result-clickable { cursor:pointer; }
+.dyd-result-clickable:hover { background:var(--dsw-alias-bg-layer-2); }
+.dyd-result-clickable:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:1px; }
+.dyd-row-open { cursor:pointer; }
+.dyd-row-open:hover td { background:var(--dsw-alias-bg-layer-2); }
+.dyd-overlay { position:fixed; inset:0; z-index:60; display:flex; align-items:flex-start; justify-content:center; padding:40px 16px; overflow:auto; box-sizing:border-box; background:color-mix(in srgb, #000 45%, transparent); }
+.dyd-modal { width:min(1100px, 100%); min-height:0; max-height:calc(100vh - 80px); box-sizing:border-box; display:flex; flex-direction:column; gap:10px; border:1px solid var(--dsw-alias-border-l2); border-radius:14px; background:var(--dsw-alias-bg-base); padding:16px; box-shadow:0 24px 64px rgba(0,0,0,.3); }
+.dyd-modal-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.dyd-modal-head h3 { margin:0; font-size:15px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dyd-modal-body { display:flex; flex-direction:column; gap:8px; min-height:0; }
+.dyd-table-wrap { min-height:0; overflow:auto; border:1px solid var(--dsw-alias-border-l1); border-radius:10px; max-height:58vh; }
+.dyd-table { border-collapse:collapse; font-size:12px; }
+.dyd-table th, .dyd-table td { border-bottom:1px solid var(--dsw-alias-border-l1); padding:6px 10px; text-align:left; white-space:nowrap; max-width:260px; overflow:hidden; text-overflow:ellipsis; }
+.dyd-table th { position:sticky; top:0; z-index:1; background:var(--dsw-alias-bg-layer-1); font-weight:600; }
+.dyd-table tbody tr:hover td { background:var(--dsw-alias-bg-layer-1); }
 .dyd-result { display:flex; align-items:flex-start; gap:10px; border:1px solid var(--dsw-alias-border-l1); border-radius:10px; background:var(--dsw-alias-bg-layer-1); padding:10px; }
 .dyd-result-error { border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, var(--dsw-alias-border-l1)); }
-.dyd-result-error .dyd-error { flex:1; }
+.dyd-result-error .dyd-error { flex:1; min-width:0; }
+.dyd-error-reason { font-weight:500; word-break:break-word; }
+.dyd-error-target { margin-top:4px; word-break:break-all; overflow-wrap:anywhere; opacity:.8; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:10px; }
 .dyd-rank { width:24px; flex:none; text-align:center; color:var(--dsw-alias-label-secondary); font-variant-numeric:tabular-nums; padding-top:4px; }
 .dyd-thumb { width:52px; height:68px; flex:none; border-radius:8px; object-fit:cover; background:var(--dsw-alias-bg-layer-2); }
 .dyd-thumb-empty { display:flex; align-items:center; justify-content:center; color:var(--dsw-alias-label-secondary); font-size:10px; }
@@ -1837,6 +2568,21 @@ window.__ModuleLoader__.load({
 .dyd-tags { display:flex; gap:4px; flex-wrap:wrap; }
 .dyd-tag { color:var(--dsw-alias-brand-primary); }
 .dyd-result-stats { display:flex; flex-wrap:wrap; gap:10px; color:var(--dsw-alias-label-secondary); font-size:11px; font-variant-numeric:tabular-nums; }
+.dyd-profile-line { display:flex; flex-wrap:wrap; align-items:center; gap:8px; border-radius:8px; background:var(--dsw-alias-bg-layer-2); padding:5px 8px; color:var(--dsw-alias-label-secondary); font-size:11px; font-variant-numeric:tabular-nums; }
+.dyd-profile-line .dyd-profile-name { color:var(--dsw-alias-label-primary); font-weight:500; }
+.dyd-profile-failed { color:var(--dsw-alias-state-error-primary); }
+.dyd-profile-bio { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:280px; }
+.dyd-profile-home { color:var(--dsw-alias-brand-primary); text-decoration:none; }
+.dyd-profile-home:hover { text-decoration:underline; }
+.dyd-avatar { width:18px; height:18px; border-radius:50%; object-fit:cover; flex:none; background:var(--dsw-alias-bg-base); }
+.dyd-profile-card { display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--dsw-alias-border-l1); padding-top:10px; }
+.dyd-profile-head { display:flex; align-items:center; gap:10px; }
+.dyd-profile-head .dyd-btn { margin-left:auto; }
+.dyd-profile-ident { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.dyd-avatar-lg { width:40px; height:40px; border-radius:50%; object-fit:cover; flex:none; background:var(--dsw-alias-bg-layer-2); }
+.dyd-profile-bio-full { white-space:pre-wrap; word-break:break-word; color:var(--dsw-alias-label-secondary); font-size:12px; }
+.dyd-profile-stats { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+@media (max-width: 560px) { .dyd-profile-stats { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 .dyd-video-card { display:flex; flex-direction:column; gap:12px; }
 .dyd-video-head { display:flex; gap:12px; align-items:flex-start; }
 .dyd-cover { width:64px; height:84px; border-radius:9px; object-fit:cover; flex:none; background:var(--dsw-alias-bg-layer-2); }
@@ -1844,6 +2590,17 @@ window.__ModuleLoader__.load({
 .dyd-video-title { text-decoration:none; color:inherit; font-size:14px; font-weight:600; word-break:break-word; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .dyd-video-actions { display:flex; flex-direction:column; gap:5px; flex:none; }
 .dyd-stats { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:8px; }
+.dyd-modal.dyd-detail { width:min(680px, 100%); }
+.dyd-detail-head { display:flex; gap:14px; align-items:flex-start; }
+.dyd-detail-cover { width:78px; height:104px; border-radius:10px; object-fit:cover; flex:none; background:var(--dsw-alias-bg-layer-2); }
+.dyd-detail-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
+.dyd-detail-title { margin:0; font-size:15px; line-height:22px; font-weight:600; color:inherit; text-decoration:none; word-break:break-word; }
+.dyd-detail-title:hover { text-decoration:underline; }
+.dyd-detail-meta { display:flex; flex-wrap:wrap; gap:10px; color:var(--dsw-alias-label-secondary); font-size:12px; }
+.dyd-detail-stats { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+.dyd-detail-comments { display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--dsw-alias-border-l1); padding-top:10px; }
+.dyd-modal.dyd-detail .dyd-modal-body { overflow:auto; padding-right:2px; }
+@media (min-width: 680px) { .dyd-detail-stats { grid-template-columns:repeat(6, minmax(0, 1fr)); } }
 .dyd-stat { display:flex; flex-direction:column; gap:1px; padding:8px; border-radius:8px; background:var(--dsw-alias-bg-layer-2); }
 .dyd-stat-label { color:var(--dsw-alias-label-secondary); font-size:11px; }
 .dyd-stat-value { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
@@ -1880,7 +2637,7 @@ window.__ModuleLoader__.load({
 .dyd-reply-head { display:flex; gap:8px; flex-wrap:wrap; align-items:baseline; }
 .dyd-reply p { margin:2px 0 0; word-break:break-word; }
 .dyd-like { color:var(--dsw-alias-brand-primary); font-variant-numeric:tabular-nums; font-size:11px; }
-.dyd-usage-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-top:10px; }
+.dyd-usage-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(196px, 1fr)); gap:8px; margin-top:10px; }
 .dyd-usage-card { display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--dsw-alias-border-l1); border-radius:9px; background:var(--dsw-alias-bg-layer-2); }
 .dyd-usage-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .dyd-usage-nums { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
@@ -1917,6 +2674,8 @@ window.__ModuleLoader__.load({
       const { t } = props
       const [tab, setTab] = useState('keyword')
       const [status, setStatus] = useState(null)
+      // Unknown status must not warn: only a loaded status that says "no key" does.
+      const authorReady = status === null ? true : status?.settings?.hasAuthorKey === true
       const [toast, setToast] = useState(null)
       const [error, setError] = useState('')
       const toastTimer = useRef(null)
@@ -1955,9 +2714,9 @@ window.__ModuleLoader__.load({
             className: `dyd-tab${tab === key ? ' is-active' : ''}`, onClick: () => setTab(key),
           }, label))),
         h('div', { role: 'tabpanel', id: 'dyd-tab-keyword', hidden: tab !== 'keyword' },
-          h(KeywordTab, { t, notify })),
+          h(KeywordTab, { t, notify, authorReady })),
         h('div', { role: 'tabpanel', id: 'dyd-tab-link', hidden: tab !== 'link' },
-          h(LinkTab, { t, notify })),
+          h(LinkTab, { t, notify, authorReady })),
         h('div', { role: 'tabpanel', id: 'dyd-tab-comments', hidden: tab !== 'comments' },
           h(CommentsTab, { t, notify })),
         h('div', { role: 'tabpanel', id: 'dyd-tab-settings', hidden: tab !== 'settings' },

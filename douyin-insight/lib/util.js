@@ -26,7 +26,7 @@ export function parseAwemeId(input) {
   const text = String(input ?? '').trim()
   const direct = /^\d{6,25}$/.exec(text)
   if (direct !== null) return direct[0]
-  const url = /(?:video|note|share\/video)\/(\d{6,25})/.exec(text)
+  const url = /(?:video|note|slides|share\/(?:video|slides))\/(\d{6,25})/.exec(text)
   if (url !== null) return url[1]
   const loose = /(\d{15,25})/.exec(text)
   if (loose !== null) return loose[1]

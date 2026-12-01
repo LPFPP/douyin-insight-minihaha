@@ -1,12 +1,15 @@
 /** Local HTTP surface consumed by the settings panel, mounted on the Host web server. */
 
-import { gzipSync, gunzipSync } from 'node:zlib'
+import { gzipSync } from 'node:zlib'
 import { importVideoFile } from './import.js'
+import { csvSheetsToXlsx, xlsxName } from './xlsx.js'
 
 const PREFIX = '/plugins/douyin-insight/api'
 const MAX_BODY = 1024 * 1024
 const MAX_UPLOAD = 10 * 1024 * 1024
 const HISTORY_MAX_BODY = 50 * 1024 * 1024
+/** Exports arrive as CSV text and leave as .xlsx. */
+const EXPORT_MAX_BODY = 32 * 1024 * 1024
 const HISTORY_MAX_CONTENT = 20 * 1024 * 1024
 
 /** @param {import('node:http').ServerResponse} res - response. @param {number} status - HTTP status. @param {unknown} data - JSON value. */
@@ -34,6 +37,19 @@ function sendCsv(res, content, filename) {
   res.end(content)
 }
 
+/** @param {import('node:http').ServerResponse} res - response. @param {Buffer} buffer - xlsx bytes. @param {string} filename - download name. */
+function sendXlsx(res, buffer, filename) {
+  const fallback = String(filename).replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '')
+  const encoded = encodeURIComponent(String(filename))
+  res.writeHead(200, {
+    'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'content-disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+    'content-length': buffer.length,
+    'cache-control': 'no-store',
+  })
+  res.end(buffer)
+}
+
 /** @param {import('node:http').IncomingMessage} req - request. @param {number} [limit] - max bytes.
  * @returns {Promise<object>} parsed body. */
 async function readBody(req, limit = MAX_BODY) {
@@ -59,6 +75,31 @@ async function readRaw(req, limit) {
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
+}
+
+/** Most worksheets one export may carry. */
+const MAX_SHEETS = 6
+
+/**
+ * Accept either `{sheets: [{name, csv}]}` (the two-sheet exports) or a bare
+ * `{csv}` from older callers, and drop anything empty.
+ * @param {object} input - parsed request body.
+ * @returns {Array<{name: string, csv: string}>} sheets ready to write.
+ */
+function normaliseSheets(input) {
+  const sheets = []
+  const list = Array.isArray(input?.sheets) ? input.sheets : []
+  for (const entry of list) {
+    if (entry === null || typeof entry !== 'object') continue
+    const csv = typeof entry.csv === 'string' ? entry.csv : ''
+    if (csv === '') continue
+    sheets.push({ name: String(entry.name ?? `Sheet${sheets.length + 1}`).slice(0, 40), csv })
+    if (sheets.length >= MAX_SHEETS) break
+  }
+  if (sheets.length === 0 && typeof input?.csv === 'string' && input.csv !== '') {
+    sheets.push({ name: '数据', csv: input.csv })
+  }
+  return sheets
 }
 
 /** @param {string} path - request path. */
@@ -126,14 +167,31 @@ export function createHandler(service) {
         }))
         return
       }
-      if (method === 'POST' && path === '/export-history/save') {
-        const input = await readBody(req, HISTORY_MAX_BODY)
-        const csv = String(input.csv ?? '')
-        const size = Buffer.byteLength(csv, 'utf8')
-        if (csv === '') {
-          sendJson(res, 400, { error: 'csv 不能为空' })
+      if (method === 'POST' && path === '/profiles') {
+        const input = await readBody(req)
+        if (!Array.isArray(input.secUids) || input.secUids.length === 0) {
+          sendJson(res, 400, { error: 'secUids 必须是非空数组' })
           return
         }
+        const controller = new AbortController()
+        res.once('close', () => { if (!res.writableEnded) controller.abort() })
+        sendJson(res, 200, await service.profiles(input.secUids, {
+          force: input.force === true,
+          signal: controller.signal,
+        }))
+        return
+      }
+      if (method === 'POST' && path === '/export-history/save') {
+        const input = await readBody(req, HISTORY_MAX_BODY)
+        const sheets = normaliseSheets(input)
+        if (sheets.length === 0) {
+          sendJson(res, 400, { error: '导出内容不能为空' })
+          return
+        }
+        // One sheet stays a plain CSV so records written by older builds keep
+        // the same shape; several become a small JSON envelope.
+        const text = sheets.length === 1 ? sheets[0].csv : JSON.stringify({ sheets })
+        const size = Buffer.byteLength(text, 'utf8')
         if (size > HISTORY_MAX_CONTENT) {
           sendJson(res, 413, { error: '历史记录过大，未保存' })
           return
@@ -144,7 +202,7 @@ export function createHandler(service) {
           summary: input.summary,
           filename: input.filename,
           size,
-          blob: gzipSync(Buffer.from(csv, 'utf8')),
+          blob: gzipSync(Buffer.from(text, 'utf8')),
         }))
         return
       }
@@ -153,9 +211,27 @@ export function createHandler(service) {
         sendJson(res, 200, service.listExportHistory(scope, Number(url.searchParams.get('limit') ?? 50)))
         return
       }
+      if (method === 'POST' && path === '/export-xlsx') {
+        const input = await readBody(req, EXPORT_MAX_BODY)
+        const sheets = normaliseSheets(input)
+        if (sheets.length === 0) {
+          sendJson(res, 400, { error: '导出内容为空' })
+          return
+        }
+        sendXlsx(res, csvSheetsToXlsx(sheets), xlsxName(input.filename))
+        return
+      }
       if (method === 'GET' && path === '/export-history/export') {
-        const record = service.getExportHistory(Number(url.searchParams.get('id') ?? 0))
-        sendCsv(res, gunzipSync(Buffer.from(record.blob)).toString('utf8'), record.filename)
+        const record = service.exportHistorySheets(Number(url.searchParams.get('id') ?? 0))
+        sendXlsx(res, csvSheetsToXlsx(record.sheets), xlsxName(record.filename))
+        return
+      }
+      if (method === 'GET' && path === '/export-history/preview') {
+        sendJson(res, 200, service.previewExportHistory(
+          Number(url.searchParams.get('id') ?? 0),
+          Number(url.searchParams.get('limit') ?? 200),
+          Number(url.searchParams.get('sheet') ?? 0),
+        ))
         return
       }
       if (method === 'POST' && path === '/export-history/clear') {

@@ -37,6 +37,7 @@ export function createTools({ service }) {
           enrich: { type: 'boolean', description: '是否逐条补全播放量，默认 true' },
           withComments: { type: 'boolean', description: '是否为每条结果抓取主评论与子评论，默认 false（较慢、消耗额度）' },
           maxCommentsPerVideo: { type: 'integer', description: 'withComments 时每条视频最多抓取的主评论数，1-10，默认 3' },
+          withProfiles: { type: 'boolean', description: '是否同时采集每条结果作者的达人主页数据（粉丝、作品数、总获赞、关注数、简介、主页链接），默认 false；按 sec_uid 去重并复用 30 分钟缓存，需要配置博主数据 Key' },
         },
       },
       async execute(args) {
@@ -54,10 +55,16 @@ export function createTools({ service }) {
           target: TARGET_PROPERTY,
           capture: { type: 'boolean', description: '是否先抓取一次新采样再返回，默认 false' },
           withComments: { type: 'boolean', description: '是否同时采集主评论与子评论，默认 false' },
+          withProfiles: { type: 'boolean', description: '是否同时读取作者的达人主页数据，默认 false（需要配置博主数据 Key）' },
         },
       },
       async execute(args) {
-        return service.video(args.target, { capture: args.capture === true, withComments: args.withComments === true, maxComments: 3 })
+        return service.video(args.target, {
+          capture: args.capture === true,
+          withComments: args.withComments === true,
+          maxComments: 3,
+          withProfiles: args.withProfiles === true,
+        })
       },
     }),
     defineTool({

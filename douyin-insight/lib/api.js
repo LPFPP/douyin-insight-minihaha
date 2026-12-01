@@ -23,8 +23,21 @@ export class DouyinApiError extends Error {
  * @property {string} searchApiKey
  * @property {string} videoApiKey
  * @property {string} commentApiKey
+ * @property {string} authorApiKey
  * @property {number} requestTimeoutMs
  */
+
+/**
+ * Finite number, else the fallback. The gateway sometimes returns text in a
+ * numeric field (a sec_uid, a formatted count), and Number() would hand NaN to
+ * node:sqlite, which binds it as NULL and trips a NOT NULL constraint.
+ * @param {unknown} value - raw field.
+ * @param {number} [fallback] - value when the field is not numeric.
+ */
+function num(value, fallback = 0) {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
 
 /** Normalise one gateway video payload into the plugin's own shape. */
 function normalizeVideo(data) {
@@ -34,19 +47,21 @@ function normalizeVideo(data) {
   return {
     awemeId: String(data.aweme_id ?? ''),
     desc: typeof data.desc === 'string' ? data.desc : '',
-    createTime: Number(data.create_time ?? 0) * 1000,
+    createTime: num(data.create_time) * 1000,
     authorUid: String(data.uid ?? data.author?.uid ?? ''),
     nickname: String(data.nickname ?? data.author?.nickname ?? ''),
     secUid: String(data.sec_uid ?? data.author?.sec_uid ?? ''),
-    followerCount: Number(data.follower_count ?? data.author?.follower_count ?? 0),
-    playCount: Number(data.play_count ?? 0),
-    diggCount: Number(data.digg_count ?? 0),
-    commentCount: Number(data.comment_count ?? 0),
-    collectCount: Number(data.collect_count ?? 0),
-    shareCount: Number(data.share_count ?? 0),
+    // A note payload can carry the author's sec_uid here; fall back to the
+    // nested author counter instead of trusting a non-numeric field.
+    followerCount: num(data.follower_count) || num(data.author?.follower_count),
+    playCount: num(data.play_count),
+    diggCount: num(data.digg_count),
+    commentCount: num(data.comment_count),
+    collectCount: num(data.collect_count),
+    shareCount: num(data.share_count),
     shareUrl: String(data.share_url ?? ''),
     coverUrl: Array.isArray(cover.url_list) && typeof cover.url_list[0] === 'string' ? cover.url_list[0] : '',
-    duration: Number(video.duration ?? data.duration ?? 0),
+    duration: num(video.duration ?? data.duration),
     ipAttribution: data.ip_attribution ?? null,
   }
 }
@@ -67,6 +82,44 @@ function normalizeSearchItem(item) {
   const cover = info.video?.cover ?? {}
   if (video.coverUrl === '' && Array.isArray(cover.url_list)) video.coverUrl = cover.url_list[0] ?? ''
   return video
+}
+
+/**
+ * Reduce one creator payload to the handful of fields the panel shows and
+ * exports. The gateway answer is ~14 KB with signed image URLs, nested
+ * commerce permissions and embedded JSON strings; none of that belongs in a
+ * spreadsheet or in the local database.
+ * @param {unknown} data - `data` from `GET /douyin/profile`.
+ * @returns {object|null} compact profile, or null when it carries no sec_uid.
+ */
+function normalizeProfile(data) {
+  if (data === null || typeof data !== 'object') return null
+  const secUid = String(data.sec_uid ?? '')
+  if (secUid === '') return null
+  const uniqueId = String(data.unique_id ?? '')
+  const shortId = String(data.short_id ?? '')
+  const handle = uniqueId !== '' && uniqueId !== '0'
+    ? uniqueId
+    : (shortId !== '' && shortId !== '0' ? shortId : '')
+  return {
+    secUid,
+    uid: String(data.uid ?? ''),
+    nickname: typeof data.nickname === 'string' ? data.nickname : '',
+    uniqueId: handle,
+    signature: typeof data.signature === 'string' ? data.signature : '',
+    avatarUrl: String(data.avatar_thumb?.url_list?.[0] ?? data.avatar_medium?.url_list?.[0] ?? ''),
+    followerCount: num(data.follower_count) || num(data.mplatform_followers_count),
+    followingCount: num(data.following_count),
+    awemeCount: num(data.aweme_count),
+    totalFavorited: num(data.total_favorited),
+    // Coarse region only (e.g. cn-ah); province/city are usually blank here.
+    region: String(data.store_region ?? ''),
+    isSeriesUser: data.is_series_user === true,
+    seriesCount: num(data.series_count),
+    mixCount: num(data.mix_count),
+    homeUrl: `https://www.douyin.com/user/${secUid}`,
+    collectedAt: Date.now(),
+  }
 }
 
 /** Normalise one comment (main or reply). */
@@ -95,7 +148,7 @@ function normalizeComment(comment, parentCid = '') {
 export class DouyinApi {
   /**
    * @param {() => DouyinSettings} getSettings - live settings reader.
-   * @param {{ onCall?: (kind: 'search'|'video'|'comment') => void }} [options] - usage hook.
+   * @param {{ onCall?: (kind: 'search'|'video'|'comment'|'author') => void }} [options] - usage hook.
    */
   constructor(getSettings, options = {}) {
     this.getSettings = getSettings
@@ -114,6 +167,13 @@ export class DouyinApi {
     }
     if (path.startsWith('/douyin/aweme/reply/comments') || path.startsWith('/douyin/aweme/comments')) {
       return { key: String(settings.commentApiKey ?? ''), label: '评论', kind: 'comment' }
+    }
+    if (path.startsWith('/douyin/profile') || path.startsWith('/douyin/user/post') || path.startsWith('/douyin/creator/index')) {
+      // The gateway authorises keys per endpoint: the video key is rejected by
+      // /douyin/profile with「authorization 无权限访问此接口」, so this group
+      // really needs its own key. The service refuses the batch up front when it
+      // is missing instead of turning every creator into a failed row.
+      return { key: String(settings.authorApiKey ?? ''), label: '博主数据', kind: 'author' }
     }
     return { key: String(settings.videoApiKey ?? ''), label: '视频数据', kind: 'video' }
   }
@@ -162,8 +222,11 @@ export class DouyinApi {
       throw new DouyinApiError('数据接口返回了非 JSON 内容', { status: response.status, path })
     }
     if (body.err_no !== undefined && Number(body.err_no) !== 0) {
+      // Some failures carry a whole JSON blob in `message`; keep the panel line
+      // readable instead of pasting kilobytes into a hint.
+      const detail = String(body.message ?? 'unknown').slice(0, 300)
       throw new DouyinApiError(
-        `数据接口错误${body.err_no === undefined ? '' : ` ${body.err_no}`}：${body.message ?? 'unknown'}`,
+        `数据接口错误${body.err_no === undefined ? '' : ` ${body.err_no}`}：${detail}`,
         { code: Number(body.err_no), path },
       )
     }
@@ -175,7 +238,7 @@ export class DouyinApi {
    * Read the gateway's remaining call balance for one key.
    * The endpoint takes the key itself as the `name` query value and does not
    * consume a call.
-   * @param {'search'|'video'|'comment'} kind - which configured key to check.
+   * @param {'search'|'video'|'comment'|'author'} kind - which configured key to check.
    * @returns {Promise<number>} remaining calls.
    */
   async remainingQuota(kind) {
@@ -184,10 +247,13 @@ export class DouyinApi {
     if (!/^https?:\/\//.test(base)) {
       throw new DouyinApiError('数据接口地址无效，请以 http(s):// 开头')
     }
+    const labels = { search: '搜索', video: '视频数据', comment: '评论', author: '博主数据' }
     const key = kind === 'search' ? settings.searchApiKey
-      : kind === 'comment' ? settings.commentApiKey : settings.videoApiKey
+      : kind === 'comment' ? settings.commentApiKey
+        : kind === 'author' ? settings.authorApiKey
+          : settings.videoApiKey
     if (String(key ?? '') === '') {
-      throw new DouyinApiError(`未配置${kind === 'search' ? '搜索' : kind === 'comment' ? '评论' : '视频数据'} Key`)
+      throw new DouyinApiError(`未配置${labels[kind] ?? '视频数据'} Key`)
     }
     const url = `${base}/tool/authorization/count?name=${encodeURIComponent(String(key))}`
     const timeout = AbortSignal.timeout(Math.max(1000, Number(settings.requestTimeoutMs) || DEFAULT_TIMEOUT_MS))
@@ -204,6 +270,17 @@ export class DouyinApi {
     const remaining = Number(body.data)
     if (!Number.isFinite(remaining)) throw new DouyinApiError('额度接口返回了未知数值')
     return remaining
+  }
+
+  /**
+   * Fetch one blogger profile by sec_uid.
+   * @param {string} secUid - author sec_uid, e.g. from a video detail payload.
+   * @returns {Promise<object>} gateway body with the profile payload in `data`.
+   */
+  async profile(secUid) {
+    const id = String(secUid ?? '').trim()
+    if (id === '') throw new DouyinApiError('缺少 sec_uid，无法读取博主数据')
+    return this.request(`/douyin/profile?sec_uid=${encodeURIComponent(id)}`)
   }
 
   /** Fetch one video's current detail. @param {string} awemeId - numeric video id. */
@@ -281,4 +358,4 @@ export class DouyinApi {
   }
 }
 
-export { normalizeVideo, normalizeSearchItem, normalizeComment }
+export { normalizeVideo, normalizeSearchItem, normalizeComment, normalizeProfile }
